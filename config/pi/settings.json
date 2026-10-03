@@ -7,6 +7,7 @@
   "defaultModel": "gpt-5.6-sol",
   "defaultProvider": "openai",
   "defaultThinkingLevel": "xhigh",
+  "defaultTools": ["+codemode"],
   "extensionChangelogVersions": {
     "{\"source\":\"npm:pi-agent-browser-native\",\"scope\":\"user\"}": "0.9.18",
     "{\"source\":\"npm:pi-lens\",\"scope\":\"user\"}": "4.4.12",
@@ -17,7 +18,7 @@
   "extensions": [
     "extensions/model-status.ts"
   ],
-  "hideThinkingBlock": false,
+  "hideThinkingBlock": true,
   "lastChangelogVersion": "1.5.2",
   "packages": [
     "npm:pi-web-access",
