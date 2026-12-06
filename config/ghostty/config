@@ -1,4 +1,5 @@
 theme = Catppuccin Mocha
+async-backend = epoll
 config-file = ?~/.config/dotfiles/generated/ghostty-scale.conf
 config-file = ?~/.config/dotfiles/generated/ghostty-accent.conf
 shell-integration-features = no-cursor
