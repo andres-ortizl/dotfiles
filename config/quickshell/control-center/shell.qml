@@ -110,6 +110,10 @@ ShellRoot {
         readonly property var connectedWifi: wifiNetworks.find(network => network.connected) ?? null
         readonly property var bluetoothAdapter: Bluetooth.defaultAdapter
         readonly property var bluetoothDevices: bluetoothAdapter?.devices.values.filter(device => device.connected) ?? []
+        property string caffeineState: "unknown"
+        readonly property bool caffeineActive: caffeineState === "active"
+        property bool caffeineBusy: false
+        property bool caffeineStatusRead: false
 
         function findDevice(type) {
             let fallback = null;
@@ -255,6 +259,21 @@ ShellRoot {
                 open = false;
         }
 
+        function refreshCaffeine(): void {
+            if (caffeineStatus.running)
+                return;
+            caffeineStatusRead = false;
+            caffeineStatus.running = true;
+        }
+
+        function toggleCaffeine(): void {
+            if (caffeineBusy)
+                return;
+            caffeineBusy = true;
+            caffeineControl.command = ["systemctl", "--user", caffeineActive ? "stop" : "start", "caffeine.service"];
+            caffeineControl.running = true;
+        }
+
         onOpenChanged: {
             grabReady = false;
             previousSampleTime = 0;
@@ -265,6 +284,7 @@ ShellRoot {
                 showWifi = false;
                 showCalendar = false;
                 sampleNetwork();
+                refreshCaffeine();
                 if (!systemStats.running)
                     systemStats.running = true;
                 focusGrabDelay.restart();
@@ -488,6 +508,43 @@ ShellRoot {
                 if (!calendarProcess.running)
                     calendarProcess.running = true;
             }
+        }
+
+        Process {
+            id: caffeineStatus
+            command: ["systemctl", "--user", "is-active", "caffeine.service"]
+            stdout: SplitParser {
+                onRead: line => {
+                    popup.caffeineState = String(line || "inactive").trim();
+                    popup.caffeineStatusRead = true;
+                }
+            }
+            onExited: {
+                if (!popup.caffeineStatusRead)
+                    popup.caffeineState = "inactive";
+            }
+        }
+
+        Process {
+            id: caffeineControl
+            onExited: {
+                popup.caffeineBusy = false;
+                caffeineRefresh.restart();
+            }
+        }
+
+        Timer {
+            id: caffeineRefresh
+            interval: 350
+            repeat: false
+            onTriggered: popup.refreshCaffeine()
+        }
+
+        Timer {
+            interval: 2000
+            repeat: true
+            running: popup.open
+            onTriggered: popup.refreshCaffeine()
         }
 
         Process {

@@ -82,6 +82,7 @@ Rectangle {
 
         MouseArea {
             anchors.fill: parent
+            enabled: root.available
             cursorShape: Qt.PointingHandCursor
             onClicked: root.toggleClicked()
         }

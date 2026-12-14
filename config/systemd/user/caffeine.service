@@ -1,0 +1,9 @@
+[Unit]
+Description=Keep the session awake
+PartOf=hyprland-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/systemd-inhibit --what=idle --who="QuickShell Caffeine" --why="Keep T3 agents running" --mode=block /usr/bin/sleep infinity
+Restart=on-failure
+RestartSec=2

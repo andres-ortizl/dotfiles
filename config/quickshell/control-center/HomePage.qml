@@ -35,7 +35,7 @@ Item {
             spacing: Ui.gap
 
             QuickToggle {
-                width: (parent.width - parent.spacing) / 2
+                width: (parent.width - parent.spacing * 2) / 3
                 icon: root.host.networking.wifiEnabled ? "󰖩" : "󰖪"
                 title: root.host.connectedWifi?.name ?? "Wi-Fi"
                 subtitle: root.host.networking.wifiEnabled ? "ON" : "OFF"
@@ -47,7 +47,7 @@ Item {
             }
 
             QuickToggle {
-                width: (parent.width - parent.spacing) / 2
+                width: (parent.width - parent.spacing * 2) / 3
                 icon: root.host.bluetoothAdapter?.enabled ? "󰂯" : "󰂲"
                 title: "Bluetooth"
                 subtitle: root.host.bluetoothAdapter?.enabled ? "ON" : "OFF"
@@ -59,6 +59,17 @@ Item {
                     Ui.launch(["blueman-manager"]);
                 }
                 onToggleClicked: root.host.bluetoothAdapter.enabled = !root.host.bluetoothAdapter.enabled
+            }
+
+            QuickToggle {
+                width: (parent.width - parent.spacing * 2) / 3
+                icon: "󰅶"
+                title: "Keep awake"
+                subtitle: root.host.caffeineActive ? "ON" : "OFF"
+                active: root.host.caffeineActive
+                available: root.host.caffeineState !== "unknown" && !root.host.caffeineBusy
+                onClicked: root.host.toggleCaffeine()
+                onToggleClicked: root.host.toggleCaffeine()
             }
         }
 
