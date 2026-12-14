@@ -26,6 +26,8 @@ venv/
 env/
 config/claude/settings.json
 config/claude/*.bak
+AGENTS.md.bak
+config/zed/settings_linux.json.bak
 config/claude/skills/impeccable/
 *.egg-info/
 node_modules/

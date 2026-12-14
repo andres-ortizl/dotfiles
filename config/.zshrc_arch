@@ -49,3 +49,8 @@ eval "$(fnm env --use-on-cd --shell zsh)"
 # Added by LM Studio CLI (lms)
 export PATH="$PATH:$HOME/.lmstudio/bin"
 # End of LM Studio CLI section
+# lean-ctx shell hook — begin
+if [ -f "/home/andres/.config/lean-ctx/shell-hook.zsh" ]; then
+. "/home/andres/.config/lean-ctx/shell-hook.zsh"
+fi
+# lean-ctx shell hook — end

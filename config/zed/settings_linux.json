@@ -1,9 +1,4 @@
 {
-  "agent_servers": {
-    "pi-acp": {
-      "type": "registry"
-    }
-  },
   "active_pane_modifiers": {
     "border_size": 2.0,
     "inactive_opacity": 0.85
@@ -20,6 +15,11 @@
     "play_sound_when_agent_done": "always",
     "tool_permissions": {
       "default": "allow"
+    }
+  },
+  "agent_servers": {
+    "pi-acp": {
+      "type": "registry"
     }
   },
   "agent_ui_font_size": 18,
@@ -49,6 +49,11 @@
   },
   "completion_menu_scrollbar": "never",
   "context_servers": {
+    "lean-ctx": {
+      "args": [],
+      "command": "/home/andres/.local/bin/lean-ctx",
+      "env": {}
+    }
   },
   "current_line_highlight": "gutter",
   "cursor_blink": false,
@@ -288,11 +293,11 @@
   },
   "preferred_line_length": 100,
   "project_panel": {
-    "folder_indicator": "icon",
     "button": true,
     "default_width": 280,
     "dock": "left",
     "file_icons": true,
+    "folder_indicator": "icon",
     "git_status": true,
     "indent_size": 20,
     "scrollbar": {

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=T3 Code (Beta)
+Exec=/home/andres/Applications/T3-Code-0.1.7-x86_64.AppImage --no-sandbox %U
+Terminal=false
+Type=Application
+Icon=t3code
+StartupWMClass=t3code
+X-AppImage-Version=0.1.7
+Comment=T3 Code desktop build
+MimeType=x-scheme-handler/t3code;x-scheme-handler/t3code-dev;
+Categories=Development;

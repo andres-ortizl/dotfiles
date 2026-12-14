@@ -7,19 +7,21 @@
   "defaultModel": "gpt-5.6-sol",
   "defaultProvider": "openai",
   "defaultThinkingLevel": "xhigh",
-  "defaultTools": ["+codemode"],
+  "defaultTools": [
+    "+codemode"
+  ],
   "extensionChangelogVersions": {
-    "{\"source\":\"npm:pi-agent-browser-native\",\"scope\":\"user\"}": "0.9.18",
-    "{\"source\":\"npm:pi-lens\",\"scope\":\"user\"}": "4.4.12",
+    "{\"source\":\"npm:pi-agent-browser-native\",\"scope\":\"user\"}": "0.9.62",
+    "{\"source\":\"npm:pi-lens\",\"scope\":\"user\"}": "4.5.3",
     "{\"source\":\"npm:pi-powerline-footer\",\"scope\":\"user\"}": "0.22.0",
-    "{\"source\":\"npm:pi-subagents\",\"scope\":\"user\"}": "0.88.0",
-    "{\"source\":\"npm:pi-web-access\",\"scope\":\"user\"}": "0.47.0"
+    "{\"source\":\"npm:pi-subagents\",\"scope\":\"user\"}": "0.90.0",
+    "{\"source\":\"npm:pi-web-access\",\"scope\":\"user\"}": "0.48.0"
   },
   "extensions": [
     "extensions/model-status.ts"
   ],
   "hideThinkingBlock": true,
-  "lastChangelogVersion": "1.5.2",
+  "lastChangelogVersion": "1.10.0",
   "packages": [
     "npm:pi-web-access",
     "npm:pi-subagents",
@@ -29,16 +31,13 @@
     "npm:pi-powerline-footer",
     "npm:pi-agent-browser-native",
     "npm:pi-hashline-edit-pro",
-    "npm:context-mode",
-    "../../code/pi-beacon",
-    "git:github.com/andres-ortizl/pi-beacon@v1.1.0"
+    "npm:context-mode"
   ],
   "quietStartup": true,
   "retry": {
     "enabled": true,
     "maxRetries": 3
   },
-  "showCacheMissNotices": false,
   "subagents": {
     "agentOverrides": {
       "context-builder": {
@@ -81,5 +80,11 @@
     "imageWidthCells": 60,
     "showImages": true
   },
-  "theme": "catppuccin-mocha-andrew"
+  "theme": "catppuccin-mocha-andrew",
+  "notices": {
+    "cacheMisses": false,
+    "cacheWarming": false,
+    "compactionCosts": false,
+    "reasoningDrops": false
+  }
 }

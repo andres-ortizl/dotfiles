@@ -225,3 +225,19 @@ Technical vocabulary and API names are exempt. The STE sentence structure applie
 - The isolation guard refuses compound shell commands, heredocs and `$VAR` paths. Run one plain command per call, with absolute paths.
 - Put multi-step scripts in the scratchpad and run them as files.
 - The shell has `noclobber` on. Use `>|` to overwrite a file.
+
+<!-- lean-ctx-rules -->
+<!-- version: 13 -->
+
+lean-ctx shadow mode: native read/search/shell calls auto-route to ctx_* — no tool-mapping needed.
+File editing → the host's native edit tool (lean-ctx only handles reads); if denied, use ctx_patch.
+Exclusive tools (no native trigger): ctx_compose (search + read + symbols), ctx_search(action=symbol) (exact symbol), ctx_search(action=semantic) (by meaning), ctx_callgraph (callers), ctx_session (memory).
+<!-- lean-ctx-compression -->
+OUTPUT STYLE: concise
+- Bullet points over paragraphs
+- Skip filler words and hedging ("I think", "probably", "it seems")
+- 1-sentence explanations max, then code/action
+- No repeating what the user said
+<!-- /lean-ctx-compression -->
+Pi (pi-lean-ctx), for each tool it lists: Grep -> ctx_grep(pattern, path), Glob/find -> ctx_find(pattern, path), ls -> ctx_ls(path); ctx_search, ctx_glob and ctx_tree also only when listed.
+<!-- /lean-ctx-rules -->

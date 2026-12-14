@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "keybindings": {},
+  "platforms": {
+    "linux": {
+      "sidebar.left.toggle": [
+        "Alt+1"
+      ],
+      "sidebar.right.toggle": [
+        "Alt+2"
+      ],
+      "sidebar.explorer.toggle": [
+        "Alt+E"
+      ],
+      "sidebar.sourceControl.toggle": [
+        "Alt+G"
+      ],
+      "floatingTerminal.toggle": [
+        "Alt+T"
+      ],
+      "worktree.quickOpen": [
+        "Alt+P"
+      ]
+    }
+  }
+}
