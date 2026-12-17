@@ -225,6 +225,8 @@ Technical vocabulary and API names are exempt. The STE sentence structure applie
 - The isolation guard refuses compound shell commands, heredocs and `$VAR` paths. Run one plain command per call, with absolute paths.
 - Put multi-step scripts in the scratchpad and run them as files.
 - The shell has `noclobber` on. Use `>|` to overwrite a file.
+- Run a command in another worktree with `wx <branch|dirname> <cmd>`, never `cd <path> &&`. `wx` lists the worktrees, `wx port|diff|rm <wt>` checks the port, shows the diff, removes one. Read and Edit still take absolute paths.
+- Prefer the short git aliases: `git s` (status), `git l` (20 commits), `git ds` (diff --stat) before `git d`.
 
 <!-- lean-ctx-rules -->
 <!-- version: 13 -->

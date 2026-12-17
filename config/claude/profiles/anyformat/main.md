@@ -15,8 +15,9 @@ These rules add to the repo's CLAUDE.md. They are Andrew's, not the team's.
 - Call this worktree's MCP from the shell: `uv run --frozen --package anyformat-cli af mcp call <tool> '<json args>'` (`af mcp tools` lists them). Never use the inherited `mcp__anyformat-local__*` tools: they point at the stack of the checkout the session started in.
 - Calls to the real `anyformat` and `anyformat-dev` MCP servers are denied until Andrew runs `af mcp ack`. An agent never runs `af mcp ack` itself: ask for it.
 - Stop a worktree's stack with `uv run af worktree teardown --stack-only`, run from that worktree, before you remove it.
-- `cd` into the worktree's nested path (`.claude/worktrees/<name>/...`), never the main checkout, which runs against dev.
-- Give every subagent the absolute worktree path in every command, and have it check that `docker compose port backend 8080` matches the worktree's port. A subagent's working directory defaults to the main checkout.
+- Run commands in a slice worktree with `wx <branch> <cmd>`, never in the main checkout, which runs against dev.
+- Give every subagent its worktree's branch and absolute path, and have it run `wx port <branch>` (expect `ok`) before using the stack. A subagent's working directory defaults to the main checkout.
+- Remove a merged slice's worktree with `wx rm <branch>`: it refuses a dirty one, fetches the base, and its `wt remove` hook stops the stack.
 - Do not create a branch mid-session in a worktree: the compose project name follows the branch and the first stack is orphaned.
 - Never `git stash` in a uv worktree: `uv run` rewrites `uv.lock` and the pop aborts with your edits stuck in the stash. Compare against base with `git show <base>:<path>` or a separate worktree.
 - Run one pytest runner per compose stack at a time. `UndefinedTable` or "database is being accessed by other users" means contention, not a regression.

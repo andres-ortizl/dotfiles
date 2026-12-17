@@ -1,0 +1,7 @@
+# Git aliases that work in every process (agents, subagents, `wx <wt> git s`), unlike shell aliases.
+# Short output by default: no color, no pager, no graph.
+[alias]
+	s = -c color.status=false status -sb
+	l = -c color.ui=false log --oneline --no-decorate -n 20
+	ds = -c color.ui=false diff --stat=120
+	d = -c color.ui=false diff

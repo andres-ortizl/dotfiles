@@ -1,5 +1,6 @@
 [include]
 	path = ~/.config/delta/catppuccin.gitconfig
+	path = ~/code/dotfiles/config/git/aliases.gitconfig
 
 [user]
 	email = andres@anyformat.ai
