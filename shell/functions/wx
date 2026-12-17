@@ -7,9 +7,12 @@
 #   wx rm <wt>              refuse if dirty, fetch the base, then `wt remove` (its hook stops the stack)
 #   wx <wt> <cmd...>        run cmd inside that worktree with its .envrc loaded
 # <wt> is a branch name or a worktree directory name. The base is origin/dev, else origin/HEAD.
+# Outside a repository (a subagent's cwd can be anywhere), wx reads $WX_REPO, else ~/code/anyformat-backend.
 set -eu
 
 die() { echo "wx: $*" >&2; exit 1; }
+
+git rev-parse --git-dir >/dev/null 2>&1 || cd "${WX_REPO:-$HOME/code/anyformat-backend}"
 
 worktree_dir() {
   git worktree list --porcelain | awk -v b="refs/heads/$1" -v k="$1" '
