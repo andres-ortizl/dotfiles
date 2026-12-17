@@ -4,6 +4,7 @@ These rules add to the repo's CLAUDE.md. They are Andrew's, not the team's.
 
 ## Branches, PRs and pushes
 - Branch from `origin/dev` and open PRs against `dev`. `main` is production; only `/prod-release` targets it.
+- Title a PR that reshapes code without a new feature or a bug fix `improve(<scope>): ...`, never `refactor(...)`: the change makes the code better, not only different. This is Andrew's rule, not the repo's `/pr` skill.
 - Before extending a branch, run `git rev-list --left-right --count origin/dev...HEAD`. More than about 50 behind: merge dev in and re-check the patterns you rely on first.
 - Before every push to an open PR: `git fetch origin dev && git merge-tree --write-tree --name-only HEAD origin/dev`. merge-tree misses two number collisions, so also compare the highest migration per Django app and the highest ADR number per module against `origin/dev`. For a stacked PR, `git rebase --onto <new-base> <old-base-tip>`.
 - Address Greptile with the `react-to-greptile` skill.
