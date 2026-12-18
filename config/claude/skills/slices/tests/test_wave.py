@@ -54,6 +54,7 @@ def wave_args(**extra) -> dict:
         "out_of_scope": "-",
         "touches": "-",
         "isolation": "none",
+        "rehearsal": "L7",
         "acceptance": [{"id": "AC1", "command": "true", "expected": "ok"}],
     }
     return {
@@ -79,3 +80,12 @@ def test_the_schemas_are_files_the_agents_receive():
 
 def test_a_wave_without_the_schemas_is_refused():
     assert "args.schemas" in run_wave(wave_args())["error"]
+
+
+def test_a_slice_with_no_rehearsal_record_is_refused():
+    args = wave_args(schemas={"coder": {}, "reviewer": {}})
+    del args["slices"][0]["rehearsal"]
+    assert (
+        "S1-first" in run_wave(args)["error"]
+        and "slices rehearse" in run_wave(args)["error"]
+    )

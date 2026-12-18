@@ -8,7 +8,7 @@ export const meta = {
   ],
 }
 
-// args: { epic, repo_path, loop_dir, wave, schemas: { coder, reviewer }, slices: [{ id, goal, out_of_scope, acceptance: [{id, command, expected}], touches, isolation }] }
+// args: { epic, repo_path, loop_dir, wave, schemas: { coder, reviewer }, slices: [{ id, goal, out_of_scope, acceptance: [{id, command, expected}], touches, isolation, rehearsal }] }
 const MAX_ROUNDS = 3
 
 const DECIDE_OR_STOP = `Decide reversible choices inside the slice's goal yourself: take the simplest option that meets the goal and report it in decisions. Fill stop, and leave the change unfinished, only before you add a dependency, change a public API or contract outside the slice, delete data, touch security, permissions or production infrastructure, launch a run expected to take more than 20 minutes, or when an acceptance criterion cannot be met as written.`
@@ -109,6 +109,8 @@ async function runSlice(s) {
 
 // The script has no filesystem access: the caller passes skills/slices/schemas/{coder,reviewer}.json as args.schemas.
 if (!args.schemas || !args.schemas.coder || !args.schemas.reviewer) throw new Error('args.schemas is missing: pass the contents of skills/slices/schemas/coder.json and reviewer.json as { coder, reviewer }.')
+const unrehearsed = args.slices.filter(s => !s.rehearsal).map(s => s.id)
+if (unrehearsed.length) throw new Error(`No rehearsal record for ${unrehearsed.join(', ')}: run \`slices rehearse <loop dir> <slice>\` and pass the record id as the slice's \`rehearsal\`.`)
 if (!args.loop_dir) throw new Error('args.loop_dir is missing: pass the loop folder so each agent can run `slices scratch`.')
 
 // Slices sharing one checkout cannot each commit, so a review would have no frozen SHA.

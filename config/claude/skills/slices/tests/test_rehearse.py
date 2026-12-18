@@ -1,0 +1,134 @@
+"""`slices rehearse` lints the acceptance commands of a slice and can run them from the repo root."""
+
+import os
+import subprocess
+
+import pytest
+
+from conftest import SLICES
+from test_log import records
+
+
+def plan(*acs, immutable="docs/adr"):
+    lines = "\n".join(
+        f"  - AC{i}: `{cmd}` -> {expected}" for i, (cmd, expected) in enumerate(acs, 1)
+    )
+    return f"# e - plan\n\nimmutable_paths: {immutable}\n\n### S1-first-thing: first\n- **Acceptance:**\n{lines}\n- **Ends in:** a PR\n\n### S2-other-thing: other\n- **Acceptance:**\n  - AC1: `echo hi` -> hi\n"
+
+
+def loop(tmp_path, *acs, **kw):
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    (tmp_path / "plan.md").write_text(plan(*acs, **kw))
+    (tmp_path / "loop.md").write_text(
+        "# e - loop\n\n## Slices\n\n| Slice | Status | PR | Run |\n|---|---|---|---|\n| S1-first-thing | todo | | |\n| S2-other-thing | todo | | |\n"
+    )
+    return tmp_path
+
+
+def rehearse(loop_dir, *args, cwd=None):
+    return subprocess.run(
+        [str(SLICES), "rehearse", str(loop_dir), "S1", *args],
+        capture_output=True,
+        text=True,
+        cwd=cwd,
+    )
+
+
+@pytest.mark.parametrize(
+    ("command", "expected", "message"),
+    [
+        ("git grep -n foo origin/dev..HEAD -- src", "no match", "range"),
+        ("cd - && make test", "ok", "cd -"),
+        ("git grep -n OldName", "no match", "docs/adr"),
+        ("git grep -n OldName -- docs", "empty", "docs/adr"),
+        ("grep -rn OldName docs/adr", "no output", "docs/adr"),
+        ("rg OldName", "0 matches", "docs/adr"),
+    ],
+)
+def test_a_command_that_cannot_work_is_refused_before_anything_is_written(
+    tmp_path, command, expected, message
+):
+    root = loop(tmp_path, (command, expected))
+    done = rehearse(root)
+    assert done.returncode == 1 and message in done.stderr and "AC1" in done.stderr
+    assert not (root / "log.jsonl").exists() and not (root / "evidence").exists()
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git grep -n OldName -- src ':!docs/adr'",
+        "git grep -n OldName -- src",
+        "grep -rn OldName src",
+        "git grep -n origin/dev:src OldName",
+    ],
+)
+def test_commands_that_stay_off_immutable_paths_pass(tmp_path, command):
+    done = rehearse(loop(tmp_path, (command, "no match")))
+    assert done.returncode == 0, done.stderr
+
+
+def test_a_grep_that_expects_matches_may_cover_the_records(tmp_path):
+    assert rehearse(loop(tmp_path, ("git grep -n OldName", "3 lines"))).returncode == 0
+
+
+def test_a_lint_pass_records_a_rehearsal_without_running(tmp_path):
+    root = loop(tmp_path, ("echo hi", "hi"))
+    done = rehearse(root)
+    assert done.returncode == 0, done.stderr
+    (rec,) = records(root)
+    assert (rec["kind"], rec["slice"], rec["commands"], rec["ran"]) == (
+        "rehearsal",
+        "S1-first-thing",
+        1,
+        False,
+    )
+    assert "evidence" not in rec and not (root / "evidence").exists()
+
+
+def test_run_executes_from_the_repo_root_and_writes_the_evidence(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    (repo / "marker.txt").write_text("here")
+    (repo / "sub").mkdir()
+    root = loop(
+        tmp_path / "loop",
+        ("cat marker.txt", "here"),
+        ("sh -c 'exit 3'", "fails"),
+        ("sleep 5", "slow"),
+    )
+    done = rehearse(root, "--run", "--timeout", "1", cwd=repo / "sub")
+    assert done.returncode == 0, done.stderr
+    text = (root / "evidence" / "rehearsal" / "S1-first-thing.txt").read_text()
+    assert (
+        "$ cat marker.txt\nexit: 0\nhere" in text
+        and "$ sh -c 'exit 3'\nexit: 3" in text
+        and "exit: timeout" in text
+    )
+    (rec,) = records(root)
+    assert (
+        rec["ran"] is True
+        and rec["evidence"] == "evidence/rehearsal/S1-first-thing.txt"
+    )
+
+
+def test_the_profile_lists_immutable_paths_too(tmp_path):
+    root = loop(
+        tmp_path / ".artifacts" / "myrepo" / "loops" / "e",
+        ("git grep -n OldName", "no match"),
+        immutable="none",
+    )
+    profile = tmp_path / "profiles" / "myrepo"
+    profile.mkdir(parents=True)
+    (profile / "main.md").write_text(
+        "## Slices\n- immutable_paths: docs/adr, CHANGELOG.md\n"
+    )
+    env = {**os.environ, "SLICES_PROFILES": str(tmp_path / "profiles")}
+    done = subprocess.run(
+        [str(SLICES), "rehearse", str(root), "S1"],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert done.returncode == 1 and "docs/adr" in done.stderr

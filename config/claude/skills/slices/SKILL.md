@@ -58,9 +58,8 @@ Stop and ask only at these gates:
 4. Group the slices into waves: a wave holds slices with no dependency between them. In a wave of two or more, give every slice `isolation: worktree`, so each coder commits on its own branch; `slices-wave` refuses a wave that misses one.
 5. Send `reviewer` the plan, not a diff, with two questions per slice: does a much simpler change reach the same goal, and does the slice fix the root cause of a need users have? Change the plan for each finding with a concrete case, and show the user the findings you rejected and why.
 6. Rehearse the plan when it has three or more slices, or any acceptance criterion that runs a benchmark or an eval:
-   - Run every acceptance criterion command now, on the base, where its slice will run it. Each one must run and fail for the expected reason, or print the baseline. A command that cannot run there (a missing stack, service, fixture or permission) changes the plan now, not mid-wave.
+   - Run `slices rehearse <loop dir> <slice> --run` for every slice. It refuses a `git grep` with a range (`A..B`), a `cd -`, and a no-match grep whose pathspec covers a path listed in `immutable_paths` (plan.md or the repo profile). With `--run` it runs each acceptance command of the slice from the repository root, on the base, and writes the command, exit code and output to `evidence/rehearsal/<slice>.txt`; it records a `rehearsal`. A command that cannot run there changes the plan now, not mid-wave. `slices-wave` refuses a slice with no `rehearsal` id in its args (`slices log <loop dir> --kind rehearsal --slice <id> --json`).
    - Send `explorer` once per slice for a pre-mortem: read the code the slice touches and list what would make its coder stop, such as an ambiguous contract, an unknown caller, a missing fixture or a choice between options. Settle each item in the plan, or turn it into a question for step 7.
-   - Record the rehearsal result as an `event`.
 7. Show the user the slice table, the waves and every open question in one message, each question with its options and a recommendation, and wait for approval. Approval of the plan is approval to run its waves, open its PRs and decide inside the plan as "Decide or stop" says; nothing else is.
 8. Copy the slice list into `loop.md` with status `todo`. Record the approval as an `event`.
 
@@ -76,7 +75,7 @@ Stop and ask only at these gates:
 Run one slice inline (coder, then reviewer) when the wave has one slice. Run a wave of two or more through the saved workflow:
 
 ```
-Workflow({ name: "slices-wave", args: { epic, repo_path, loop_dir, wave, schemas: { coder, reviewer }, slices: [ { id, goal, out_of_scope, acceptance: [{id, command, expected}], touches, isolation } ] } })
+Workflow({ name: "slices-wave", args: { epic, repo_path, loop_dir, wave, schemas: { coder, reviewer }, slices: [ { id, goal, out_of_scope, acceptance: [{id, command, expected}], touches, isolation, rehearsal } ] } })
 ```
 
 `schemas` is the content of [`schemas/coder.json`](schemas/coder.json) and [`schemas/reviewer.json`](schemas/reviewer.json): the workflow has no file access, and `slices-wave` refuses a call without them.
