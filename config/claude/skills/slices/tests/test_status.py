@@ -62,7 +62,7 @@ def test_ready_pr_has_no_blockers(fake):
     assert pr["ci"] == {"state": "ok", "failed": [], "pending": []}
     assert pr["bot"] == {"score": 5, "reviewed_sha": HEAD, "stale": False}
     assert pr["open_threads"] == 0 and pr["behind"] == 0
-    assert data["schema"] == 1 and data["signals_open"] is None
+    assert data["schema"] == 2 and data["signals_open"] is None
 
 
 def test_json_keys(fake):
@@ -71,6 +71,7 @@ def test_json_keys(fake):
     assert set(data) == {"schema", "prs", "loop_blockers", "signals_open"}
     expected = {
         "pr",
+        "slice",
         "repo",
         "url",
         "state",

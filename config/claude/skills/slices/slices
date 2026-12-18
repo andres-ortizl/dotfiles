@@ -27,7 +27,7 @@ try:
 except ImportError:
     from click.exceptions import NoArgsIsHelpError, UsageError
 
-SCHEMA = 1
+SCHEMA = 2
 EXIT_NOT_READY = 3
 BOT_THRESHOLD = 4
 COMPARE_FILE_CAP = 300
@@ -68,6 +68,7 @@ class Kind(StrEnum):
     STACK_PARENT_NOT_READY = "stack_parent_not_ready"
     DRAFT = "draft"
     REVISION_UNCONFIRMED = "revision_unconfirmed"
+    PR_MISSING = "pr_missing"
 
 
 @dataclass
@@ -89,6 +90,7 @@ class PrStatus:
     base: str
     head: str
     head_ref: str
+    slice: str | None = None
     merge_commit: str | None = None
     ci_state: str | None = None
     ci_failed: list[str] = field(default_factory=list)
@@ -112,6 +114,7 @@ class PrStatus:
     def to_json(self) -> dict[str, Any]:
         return {
             "pr": self.pr,
+            "slice": self.slice,
             "repo": self.repo,
             "url": self.url,
             "state": self.state,
@@ -388,6 +391,42 @@ def count_open_signals(loop: Path | None) -> int | None:
     return sum(1 for line in lines if not OUTCOME_TAG.search(line))
 
 
+def slice_rows(loop: Path | None) -> list[dict[str, str]]:
+    """The rows of the `## Slices` table, or of the first table of a loop that predates the heading."""
+    if not loop:
+        return []
+    lines = loop.read_text().split("\n")
+    start = next((i for i, line in enumerate(lines) if line.startswith("#") and line.lstrip("#").strip() == "Slices"), -1)
+    header = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("|")), None)
+    if header is None:
+        return []
+    names = cells(lines[header])
+    rows = []
+    for line in lines[header + 2 :]:
+        if not line.startswith("|"):
+            break
+        values = cells(line)
+        if len(values) == len(names):
+            rows.append(dict(zip(names, values, strict=True)))
+    return rows
+
+
+def assign_slices(statuses: list[PrStatus], rows: list[dict[str, str]]) -> None:
+    for status in statuses:
+        for row in rows:
+            if any((f"{o}/{r}", int(n)) == (status.repo, status.pr) for o, r, n in PR_URL.findall(row.get("PR", ""))):
+                status.slice = row["Slice"]
+                break
+
+
+def pr_missing_blockers(rows: list[dict[str, str]]) -> list[Finding]:
+    return [
+        Finding(Kind.PR_MISSING, f"{row['Slice']} is merged and loop.md links no PR", {"slice": row["Slice"]})
+        for row in rows
+        if row.get("Status") == "merged" and "PR" in row and not PR_URL.search(row["PR"])
+    ]
+
+
 def revision_blockers(loop: Path | None) -> list[Finding]:
     """A "Decided for you" row that revises a logbook line is a blocker until a `revised:` line in logbook.md names that line."""
     if not loop:
@@ -459,7 +498,7 @@ def waiting(statuses: list[PrStatus]) -> list[PrStatus]:
 )
 def status(
     targets: Annotated[list[str], typer.Argument(help="A loop folder or loop.md, or PR URLs / owner/repo#N")],
-    as_json: Annotated[bool, typer.Option("--json", help="Print the JSON contract (schema 1) instead of text")] = False,
+    as_json: Annotated[bool, typer.Option("--json", help="Print the JSON contract (schema 2, see schemas/status.json) instead of text")] = False,
     check: Annotated[bool, typer.Option("--check", help="Exit 3 when any open PR is not ready")] = False,
     wait: Annotated[bool, typer.Option("--wait", help="Poll until no PR has ci_pending, bot_missing or mergeable_unknown")] = False,
     timeout: Annotated[int, typer.Option("--timeout", help="Seconds --wait polls before it exits 1")] = 1800,
@@ -482,7 +521,9 @@ def status(
         time.sleep(interval)
         statuses = collect(refs)
     signals_open = count_open_signals(loop)
-    loop_blockers = revision_blockers(loop)
+    rows = slice_rows(loop)
+    assign_slices(statuses, rows)
+    loop_blockers = revision_blockers(loop) + pr_missing_blockers(rows)
     if as_json:
         payload = {"schema": SCHEMA, "prs": [s.to_json() for s in statuses], "loop_blockers": [b.to_json() for b in loop_blockers], "signals_open": signals_open}
         print(json.dumps(payload, indent=2))

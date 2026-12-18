@@ -208,3 +208,66 @@ def fake(tmp_path: Path) -> Fake:
 def blockers(data: dict, number: int) -> list[str]:
     pr = next(p for p in data["prs"] if p["pr"] == number)
     return [b["kind"] for b in pr["blockers"]]
+
+
+SCHEMAS = SLICES.parent / "schemas"
+
+
+def load_schema(name: str) -> dict:
+    return json.loads((SCHEMAS / f"{name}.json").read_text())
+
+
+def validate(
+    value, schema: dict, path: str = "$", root: dict | None = None
+) -> list[str]:
+    """The JSON Schema subset the schemas use: type, enum, const, pattern, required, properties, items, additionalProperties."""
+    import re
+
+    root = root or schema
+    if "$ref" in schema:
+        target = root
+        for part in schema["$ref"].removeprefix("#/").split("/"):
+            target = target[part]
+        return validate(value, target, path, root)
+    kinds = {
+        "object": dict,
+        "array": list,
+        "string": str,
+        "integer": int,
+        "boolean": bool,
+        "number": (int, float),
+        "null": type(None),
+    }
+    want = schema.get("type")
+    wants = [want] if isinstance(want, str) else want or []
+    if wants and not any(
+        isinstance(value, kinds[w])
+        and not (w in ("integer", "number") and isinstance(value, bool))
+        for w in wants
+    ):
+        return [f"{path}: {value!r} is not {want}"]
+    errors = []
+    if "enum" in schema and value not in schema["enum"]:
+        errors.append(f"{path}: {value!r} not in {schema['enum']}")
+    if "const" in schema and value != schema["const"]:
+        errors.append(f"{path}: {value!r} is not {schema['const']!r}")
+    if (
+        "pattern" in schema
+        and isinstance(value, str)
+        and not re.search(schema["pattern"], value)
+    ):
+        errors.append(f"{path}: {value!r} does not match {schema['pattern']}")
+    if isinstance(value, dict):
+        for key in schema.get("required", []):
+            if key not in value:
+                errors.append(f"{path}: missing {key}")
+        props = schema.get("properties", {})
+        for key, item in value.items():
+            if key in props:
+                errors += validate(item, props[key], f"{path}.{key}", root)
+            elif schema.get("additionalProperties") is False:
+                errors.append(f"{path}: unexpected {key}")
+    if isinstance(value, list) and "items" in schema:
+        for i, item in enumerate(value):
+            errors += validate(item, schema["items"], f"{path}[{i}]", root)
+    return errors
