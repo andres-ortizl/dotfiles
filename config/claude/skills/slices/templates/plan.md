@@ -12,7 +12,9 @@
 
 ## Slices
 
-### S1: <name>
+<!-- A slice id is S<n>-<slug>: the slug is two or three kebab-case words of the name, as in a branch name. Commands take the full id or the bare S<n>. -->
+
+### S1-<slug>: <name>
 - **Goal:** <one sentence, user-visible or behavioural>
 - **Out of scope:** <list>
 - **Touches:** <files or areas>

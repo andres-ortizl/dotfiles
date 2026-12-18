@@ -9,12 +9,13 @@ One epic = one loop folder: `~/.artifacts/<repo>/loops/<epic>/`. `<repo>` is the
 
 | File | Holds | Changes |
 |---|---|---|
-| `plan.md` | goal, out of scope, locked decisions, code map, slices with acceptance criteria and waves | rarely; the user approves it |
-| `loop.md` | each slice's status, evidence, PR link, workflow run id | at every step |
-| `logbook.md` | dated decisions and events, one line each | append only |
-| `signals.md` | friction the agents hit, one line each | append only, consumed by the retro |
+| `plan.md` | goal, out of scope, locked decisions, code map, slices with acceptance criteria and waves; each slice heading is `### S<n>-<slug>: <name>` | rarely; the user approves it |
+| `loop.md` | one table: each slice's status, PR link, workflow run id | at every step |
+| `log.jsonl` | typed records: events, decisions, verdicts, follow-ups, signals, outcomes, rehearsals; each has an id `L<n>` | append only, through `slices record` and `slices ingest`; [`schemas/log.json`](schemas/log.json) |
 
-Only the main agent writes these files. Subagents report; the main agent copies. Set a table cell with [`slices row`](slices) `<file> <section> <row key> <column> <value>`; the row key matches exactly, never as a prefix.
+A slice id is `S<n>-<slug>`, the slug two or three kebab-case words of its name. Every command takes the full id or the bare `S<n>` when it is unambiguous (`S1` never matches `S12`).
+
+Only the main agent writes these files; the hook and `slices ingest` write records for it. Set a table cell with [`slices row`](slices) `<file> <section> <row key> <column> <value>`. Write a record with `slices record <loop dir> <kind> --slice <id> field=value ...`, and read them with `slices log <loop dir> [--kind K] [--slice S] [--open] [--id L<n>] [--json]`. A record refers to another by its id, never by a line number or a quote.
 
 Templates: [`templates/`](templates/). Copy them; do not invent another shape.
 
@@ -38,18 +39,18 @@ When you write a slice, match it against both indexes. Turn each matched pack in
 
 ## Decide or stop
 
-Approval of the plan is a standing approval to decide inside it. When a decision is reversible and stays inside the plan's goal, out-of-scope list and locked decisions, take the recommended option and continue. Log it in `logbook.md` as `decided:` with the alternatives, the reason and how to revert it, and add a row to "Decided for you" in `loop.md`. The user can veto any row; a veto becomes a fix slice.
+Approval of the plan is a standing approval to decide inside it. When a decision is reversible and stays inside the plan's goal, out-of-scope list and locked decisions, take the recommended option and continue. Record it with `slices record <loop dir> decided --slice <id> chosen=... over=... why=... revert=...`. The user can veto any decision: record `outcome` with `closes=L<n> result=vetoed`; a veto becomes a fix slice. `slices log <loop dir> --kind decided --since <date>` lists what to show the user.
 
-Add a slice the same way when it serves the approved goal and crosses no gate below. Mark it `added` in `loop.md`.
+Add a slice the same way when it serves the approved goal and crosses no gate below. Give its plan heading `(added <date>)`.
 
 Stop and ask only at these gates:
 - An approval boundary from CLAUDE.md: a dependency, a public API or contract, data deletion, security or permissions, production infrastructure, an external service.
 - A slow or costly step: a benchmark, a full eval, a corpus rebuild, or any run expected to take more than 20 minutes or to hold up other slices. Stop before you launch it, with the estimated time, the cost, what it unblocks and a smaller alternative, such as a sample.
-- A change to the goal, the out-of-scope list, a locked decision or any choice the user made in this loop (a `decided (user):` line in `logbook.md`), or evidence that an acceptance criterion cannot be met as written. Stop and ask "this revises your earlier choice of X to Y, confirm?". Then log a `revised:` line that names the user's line and the answer, and set the row's `Revises` in "Decided for you" to that line. Never delete or rewrite a logbook line.
+- A change to the goal, the out-of-scope list, a locked decision or any choice the user made in this loop (a `decided` record by `user`), or evidence that an acceptance criterion cannot be met as written. Stop and ask "this revises your earlier choice of X to Y, confirm?". Then record the new choice as `decided` with `revises=L<n>` (the user's record); `slices status` blocks the loop (`revision_unconfirmed`) until the user's answer is on record as a `decided` with `--by user` and `revises` set to that new record. Never edit `log.jsonl`.
 
 ## start `<epic>`
 
-1. Create the folder and copy the four templates into it.
+1. Create the folder and copy the two templates into it.
 2. Send `explorer` to map the code the epic touches. Put its map in `plan.md` under "Code map": key files by symbol, never by line number.
 3. Write `plan.md`: the goal, out of scope, locked decisions, and every slice with its goal, out-of-scope list, acceptance criteria (a command and its expected result), the files or areas it touches, the slices it depends on, and its packs.
    - Each acceptance criterion is the command that produces the result where it will run, against the real artifact, never against a constant from the code.
@@ -59,16 +60,16 @@ Stop and ask only at these gates:
 6. Rehearse the plan when it has three or more slices, or any acceptance criterion that runs a benchmark or an eval:
    - Run every acceptance criterion command now, on the base, where its slice will run it. Each one must run and fail for the expected reason, or print the baseline. A command that cannot run there (a missing stack, service, fixture or permission) changes the plan now, not mid-wave.
    - Send `explorer` once per slice for a pre-mortem: read the code the slice touches and list what would make its coder stop, such as an ambiguous contract, an unknown caller, a missing fixture or a choice between options. Settle each item in the plan, or turn it into a question for step 7.
-   - Log the rehearsal result in `logbook.md`.
+   - Record the rehearsal result as an `event`.
 7. Show the user the slice table, the waves and every open question in one message, each question with its options and a recommendation, and wait for approval. Approval of the plan is approval to run its waves, open its PRs and decide inside the plan as "Decide or stop" says; nothing else is.
-8. Copy the slice list into `loop.md` with status `todo`. Log the approval in `logbook.md`.
+8. Copy the slice list into `loop.md` with status `todo`. Record the approval as an `event`.
 
 ## status (also on "retoma", "cómo va", "qué falta")
 
 1. Read `loop.md`, then run [`slices status`](slices) `<loop dir> --json` (the `slices` script; tests: `uv run --no-project --with pytest pytest <this folder>/tests`). The output shape, every blocker kind and `loop_blockers` are in [`schemas/status.json`](schemas/status.json). `--check` exits 3 when an open PR is not ready or the loop has a blocker, and `--wait` polls until no PR has `ci_pending`, `bot_missing` or `mergeable_unknown`. Never answer from memory, and never rebuild this with ad-hoc `gh` calls.
    - CI is green only when every expected check has completed and passed on the head SHA. A pending, queued or missing check is not green. The same bar applies before a slice is marked `ready` or `done`. After a push or a rerun, wait until the expected checks appear before reading their state.
 2. Update `loop.md` with what changed.
-3. Answer with one table: slice | goal in plain words | status | evidence or blocker | PR link. Then the "Decided for you" rows added since the last status, and the next step.
+3. Run `slices status <loop dir>` without `--json` and paste its table: slice | goal | status | last verdict | PR link | readiness or blockers | open follow-ups and signals. Then the decisions recorded since the last status (`slices log <loop dir> --kind decided --since <date>`), and the next step.
 
 ## run `<wave>`
 
@@ -96,7 +97,7 @@ Run it for each slice whose **Ends in** line names a PR, once its reviewer passe
 1. Push the slice's branch and open the PR against the base the repository's CLAUDE.md or CONTRIBUTING.md names. Use the repository's `pr` skill when it has one; otherwise run `gh pr create` with `--body-file`. With a **Linear** ticket, put its ID in the branch name and the PR body, so Linear's GitHub integration links them. The slice reviewer's pass is the review before the PR when the PR holds only this slice's commits. A PR that also holds other work gets a reviewer pass on its whole diff first. Link the PR in `loop.md` and set the status to `pr`.
 2. Wait for CI with `slices status <PR> --wait`. Fix a red check on the slice's branch, with the repository's CI skill when it has one (`react-to-pipelines`). Send every fix that changes logic to the reviewer before its push.
 3. With CI green, set the status to `bot-review`. Answer the review bot with the repository's skill for it when it has one (`react-to-greptile`). Send every bot-driven fix that changes logic to the reviewer before its push.
-4. Set the status to `ready` when `slices status` shows `ready` true, and tell the user. Otherwise fix what its `blockers` name. A 3/5 counts only when the user accepts it for that PR; log it in `logbook.md` as `decided:`.
+4. Set the status to `ready` when `slices status` shows `ready` true, and tell the user. Otherwise fix what its `blockers` name. A 3/5 counts only when the user accepts it for that PR; record it as `decided`.
 5. With `Merge: auto` and `ready` true, run `gh pr merge <n> --repo <repo> --merge --match-head-commit <full head SHA from `gh pr view <n> --json headRefOid`>`, then run `land`. In a stack, merge the bottom PR first, then run `slices status` again for the next one. With `Merge: manual`, stop at `ready`.
 
 ## land `<slice>` (also on "mergeado", "merged")
@@ -104,7 +105,7 @@ Run it for each slice whose **Ends in** line names a PR, once its reviewer passe
 Run it when the user says a slice's PR merged.
 
 1. Run `slices status` and check that the PR shows `merged`. If it does not, say so and stop.
-2. Set the slice to `merged` in `loop.md` and log the merge commit in `logbook.md`. Run `slices scratch <loop dir> <slice> --clean`. Check its **Linear** ticket: Linear's integration usually moves it to Done on merge; if it did not, set Done with the Linear MCP.
+2. Set the slice to `merged` in `loop.md` and record the merge commit as an `event`. Run `slices scratch <loop dir> <slice> --clean`. Check its **Linear** ticket: Linear's integration usually moves it to Done on merge; if it did not, set Done with the Linear MCP.
 3. When the slice has its own worktree, stop its stack the way the repository's profile says, then remove the worktree and its local branch. Before you remove anything, check that `git status --porcelain` in the worktree prints nothing; if it prints anything, keep the worktree and report the files.
 4. Name the next wave whose slices the merge unblocked, or say that the loop has only the retro left.
 
@@ -112,8 +113,8 @@ Run it when the user says a slice's PR merged.
 
 Run it as the last slice of every loop, and when the user asks.
 
-1. Read `signals.md`, `logbook.md` and the "Follow-ups" table of `loop.md`.
-2. Group the signals that repeat or that cost a round. Ignore the rest. Count the findings a reviewer reported late (on code unchanged since an earlier round) as a reviewer signal, and the vetoed "Decided for you" rows as signals against the decision rule.
+1. Read `slices log <loop dir> --kind signal`, `--kind decided` and `--kind followup`.
+2. Group the signals that repeat or that cost a round. Ignore the rest. Count the findings a reviewer reported late (on code unchanged since an earlier round) as a reviewer signal, and the decisions with an outcome `vetoed` as signals against the decision rule.
 3. Route each group by the first question it answers yes to:
    - Does it make sense for a slice in another repository? A generic pack, or this file only if every slice needs it.
    - Is it about this repository's code? The repository's own memory or rule files, through a PR.
@@ -124,5 +125,5 @@ Run it as the last slice of every loop, and when the user asks.
    - Prefer a mechanism to a sentence. A new line replaces or merges an old one: this file and each pack do not grow.
    - A generic line names no module, route or format of this epic. Write every line in English, whatever language the conversation uses.
 5. Set `Last used:` to this epic in every pack a slice of this loop loaded. Propose deleting a pack, or a line in it, that no slice loaded in the last three loops.
-6. Show one table per destination: what happened (count) | proposed change | file or issue. Apply what the user approves and log the retro in `logbook.md`. Then give every signal you read an outcome at the end of its line: `[used]` when an approved change came from it, `[dup]` when another signal or an existing line already covers it, `[dropped: <why>]` otherwise. `slices status` counts the signals left without one (`signals_open`).
-7. Show the follow-ups in a last table: finding | location | proposal (open an issue, or drop it and why). Open the issues the user approves and mark each row `issue <link>` or `dropped`.
+6. Show one table per destination: what happened (count) | proposed change | file or issue. Apply what the user approves and record the retro as an `event`. Then give every signal you read an outcome: `slices record <loop dir> outcome closes=L<n> result=used ref=<group id>`, with `dup` (`ref` the duplicate's id) when another signal or an existing line already covers it, `dropped` (`why=...`) otherwise. `slices status` counts the signals left without one (`signals_open`).
+7. Show the follow-ups in a last table: finding | location | proposal (open an issue, or drop it and why). Open the issues the user approves and close each follow-up with an `outcome` of `issue` (`ref=<link>`) or `dropped`.
