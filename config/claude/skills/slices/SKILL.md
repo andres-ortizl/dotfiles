@@ -75,8 +75,10 @@ Stop and ask only at these gates:
 Run one slice inline (coder, then reviewer) when the wave has one slice. Run a wave of two or more through the saved workflow:
 
 ```
-Workflow({ name: "slices-wave", args: { epic, repo_path, loop_dir, wave, slices: [ { id, goal, out_of_scope, acceptance: [{id, command, expected}], touches, isolation } ] } })
+Workflow({ name: "slices-wave", args: { epic, repo_path, loop_dir, wave, schemas: { coder, reviewer }, slices: [ { id, goal, out_of_scope, acceptance: [{id, command, expected}], touches, isolation } ] } })
 ```
+
+`schemas` is the content of [`schemas/coder.json`](schemas/coder.json) and [`schemas/reviewer.json`](schemas/reviewer.json): the workflow has no file access, and `slices-wave` refuses a call without them.
 
 - When a slice starts, set it to `coding` in `loop.md`, and set its **Linear** ticket to In Progress with the Linear MCP.
 - Every brief names the scratch folder that `slices scratch <loop dir> <slice> --role <role> --round <n>` prints, and its agent writes every script and probe there. `slices-wave` briefs its agents to run that command; for a slice run inline, run it and put the path in the brief.

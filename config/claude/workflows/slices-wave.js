@@ -8,142 +8,14 @@ export const meta = {
   ],
 }
 
-// args: { epic, repo_path, loop_dir, wave, slices: [{ id, goal, out_of_scope, acceptance: [{id, command, expected}], touches, isolation }] }
+// args: { epic, repo_path, loop_dir, wave, schemas: { coder, reviewer }, slices: [{ id, goal, out_of_scope, acceptance: [{id, command, expected}], touches, isolation }] }
 const MAX_ROUNDS = 3
-
-const CODER_SCHEMA = {
-  type: 'object',
-  properties: {
-    acceptance: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          id: { type: 'string' },
-          command: { type: 'string' },
-          output: { type: 'string' },
-          pass: { type: 'boolean' },
-        },
-        required: ['id', 'command', 'output', 'pass'],
-      },
-    },
-    files_changed: { type: 'array', items: { type: 'string' } },
-    red_run: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: { test: { type: 'string' }, command: { type: 'string' }, output: { type: 'string' } },
-        required: ['test', 'command', 'output'],
-      },
-    },
-    characterization: {
-      type: 'array',
-      description: 'New tests that pin behaviour the slice keeps: the mutant applied to HEAD and the failing output with it.',
-      items: {
-        type: 'object',
-        properties: { test: { type: 'string' }, mutant: { type: 'string' }, output: { type: 'string' } },
-        required: ['test', 'mutant', 'output'],
-      },
-    },
-    new_test_files: { type: 'array', items: { type: 'string' }, description: "Output of git diff --name-only --diff-filter=A <base>..<head> -- '*test*'." },
-    branch: { type: 'string' },
-    head: { type: 'string' },
-    worktree_path: { type: 'string' },
-    decisions: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          chosen: { type: 'string' },
-          over: { type: 'string' },
-          why: { type: 'string' },
-          revert: { type: 'string' },
-        },
-        required: ['chosen', 'over', 'why', 'revert'],
-      },
-    },
-    stop: {
-      type: 'object',
-      properties: { gate: { type: 'string' }, reason: { type: 'string' } },
-      required: ['gate', 'reason'],
-    },
-    not_checked: { type: 'string' },
-    signals: { type: 'array', items: { type: 'string' } },
-  },
-  required: ['acceptance', 'files_changed', 'red_run', 'characterization', 'new_test_files', 'decisions', 'not_checked', 'signals'],
-}
 
 const DECIDE_OR_STOP = `Decide reversible choices inside the slice's goal yourself: take the simplest option that meets the goal and report it in decisions. Fill stop, and leave the change unfinished, only before you add a dependency, change a public API or contract outside the slice, delete data, touch security, permissions or production infrastructure, launch a run expected to take more than 20 minutes, or when an acceptance criterion cannot be met as written.`
 
 function reviewSchema(round) {
-  const schema = REVIEW_BASE
+  const schema = args.schemas.reviewer
   return round === 1 ? { ...schema, properties: { ...schema.properties, probes: { ...schema.properties.probes, minItems: 1 } } } : schema
-}
-
-const REVIEW_BASE = {
-  type: 'object',
-  properties: {
-    acceptance: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: { id: { type: 'string' }, pass: { type: 'boolean' }, evidence: { type: 'string' } },
-        required: ['id', 'pass', 'evidence'],
-      },
-    },
-    findings: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          n: { type: 'number' },
-          severity: { type: 'string', enum: ['P0', 'P1', 'P2'] },
-          title: { type: 'string' },
-          location: { type: 'string' },
-          problem: { type: 'string' },
-          fix: { type: 'string' },
-        },
-        required: ['n', 'severity', 'title', 'location', 'problem', 'fix'],
-      },
-    },
-    rules_read: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          file: { type: 'string' },
-          rules: {
-            type: 'array',
-            items: {
-              type: 'object',
-              properties: { rule: { type: 'string' }, result: { type: 'string' } },
-              required: ['rule', 'result'],
-            },
-          },
-        },
-        required: ['file', 'rules'],
-      },
-    },
-    probes: {
-      type: 'array',
-      description: 'One per reader, guard, stored object and UI state the diff adds or changes; empty only when it changes none.',
-      items: {
-        type: 'object',
-        properties: {
-          target: { type: 'string' },
-          location: { type: 'string' },
-          inputs: { type: 'string', description: 'The inputs you ran: missing, garbage, truncated, another owner\'s, empty or failed state, a value from a newer writer.' },
-          result: { type: 'string', description: 'What it did with them, with the command and its output.' },
-        },
-        required: ['target', 'location', 'inputs', 'result'],
-      },
-    },
-    verdict: { type: 'string', enum: ['ship', 'fix'] },
-    verdict_line: { type: 'string' },
-    not_checked: { type: 'string' },
-    signals: { type: 'array', items: { type: 'string' } },
-  },
-  required: ['acceptance', 'rules_read', 'findings', 'probes', 'verdict', 'verdict_line', 'not_checked', 'signals'],
 }
 
 function sliceBlock(s) {
@@ -199,7 +71,7 @@ async function runSlice(s) {
       label: `code ${s.id} r${round}`,
       phase: 'Code',
       agentType: 'coder',
-      schema: CODER_SCHEMA,
+      schema: args.schemas.coder,
       ...(s.isolation === 'worktree' && round === 1 ? { isolation: 'worktree' } : {}),
     })
     if (!coded) return { id: s.id, status: 'blocked', reason: 'coder died', rounds: round, decisions, signals }
@@ -235,6 +107,8 @@ async function runSlice(s) {
   return { id: s.id, status: 'blocked', reason: `no ship after ${MAX_ROUNDS} rounds`, rounds: MAX_ROUNDS, coded, review, decisions, signals }
 }
 
+// The script has no filesystem access: the caller passes skills/slices/schemas/{coder,reviewer}.json as args.schemas.
+if (!args.schemas || !args.schemas.coder || !args.schemas.reviewer) throw new Error('args.schemas is missing: pass the contents of skills/slices/schemas/coder.json and reviewer.json as { coder, reviewer }.')
 if (!args.loop_dir) throw new Error('args.loop_dir is missing: pass the loop folder so each agent can run `slices scratch`.')
 
 // Slices sharing one checkout cannot each commit, so a review would have no frozen SHA.

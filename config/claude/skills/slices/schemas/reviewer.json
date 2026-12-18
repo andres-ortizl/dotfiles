@@ -1,0 +1,157 @@
+{
+  "properties": {
+    "acceptance": {
+      "items": {
+        "properties": {
+          "evidence": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "pass",
+          "evidence"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "findings": {
+      "items": {
+        "properties": {
+          "fix": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "n": {
+            "type": "number"
+          },
+          "problem": {
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "P0",
+              "P1",
+              "P2"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "n",
+          "severity",
+          "title",
+          "location",
+          "problem",
+          "fix"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "not_checked": {
+      "type": "string"
+    },
+    "probes": {
+      "description": "One per reader, guard, stored object and UI state the diff adds or changes; empty only when it changes none.",
+      "items": {
+        "properties": {
+          "inputs": {
+            "description": "The inputs you ran: missing, garbage, truncated, another owner's, empty or failed state, a value from a newer writer.",
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "result": {
+            "description": "What it did with them, with the command and its output.",
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "target",
+          "location",
+          "inputs",
+          "result"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "rules_read": {
+      "items": {
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "rules": {
+            "items": {
+              "properties": {
+                "result": {
+                  "type": "string"
+                },
+                "rule": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "rule",
+                "result"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "file",
+          "rules"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "signals": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "verdict": {
+      "enum": [
+        "ship",
+        "fix"
+      ],
+      "type": "string"
+    },
+    "verdict_line": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "acceptance",
+    "rules_read",
+    "findings",
+    "probes",
+    "verdict",
+    "verdict_line",
+    "not_checked",
+    "signals"
+  ],
+  "type": "object"
+}

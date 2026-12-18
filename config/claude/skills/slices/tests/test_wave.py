@@ -1,0 +1,81 @@
+"""slices-wave.js runs under node with stubbed agent(), pipeline() and log()."""
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from conftest import load_schema
+
+WAVE = Path(__file__).resolve().parents[3] / "workflows" / "slices-wave.js"
+
+DRIVER = """
+const fs = require('fs')
+const input = JSON.parse(fs.readFileSync(0, 'utf8'))
+const body = fs.readFileSync(input.script, 'utf8').replace(/^export const meta = \\{[\\s\\S]*?\\n\\}\\n/m, '')
+const seen = []
+const agent = async (prompt, opts) => {
+  seen.push({ agentType: opts.agentType, schema: opts.schema })
+  if (opts.agentType === 'coder')
+    return { acceptance: [], files_changed: ['a'], red_run: [], characterization: [], new_test_files: [], head: 'h1', branch: 'b', worktree_path: '/w', decisions: [], not_checked: '', signals: [] }
+  return { acceptance: [{ id: 'AC1', pass: true, evidence: 'x' }], findings: [], rules_read: [], probes: [{ target: 't', location: 'l', inputs: 'i', result: 'r' }], verdict: 'ship', verdict_line: 'Verdict: ship', not_checked: '', signals: [] }
+}
+const pipeline = async (items, fn) => Promise.all(items.map(fn))
+const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor
+const run = new AsyncFunction('args', 'agent', 'pipeline', 'log', body)
+run(input.args, agent, pipeline, () => {}).then(
+  result => console.log(JSON.stringify({ result, seen })),
+  error => console.log(JSON.stringify({ error: error.message })),
+)
+"""
+
+pytestmark = pytest.mark.skipif(
+    not shutil.which("node"), reason="node is not installed"
+)
+
+
+def run_wave(args: dict) -> dict:
+    done = subprocess.run(
+        ["node", "-e", DRIVER],
+        input=json.dumps({"script": str(WAVE), "args": args}),
+        capture_output=True,
+        text=True,
+    )
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout)
+
+
+def wave_args(**extra) -> dict:
+    sl = {
+        "id": "S1-first",
+        "goal": "g",
+        "out_of_scope": "-",
+        "touches": "-",
+        "isolation": "none",
+        "acceptance": [{"id": "AC1", "command": "true", "expected": "ok"}],
+    }
+    return {
+        "epic": "e",
+        "repo_path": "/r",
+        "loop_dir": "/l",
+        "wave": 1,
+        "slices": [sl],
+        **extra,
+    }
+
+
+def test_the_schemas_are_files_the_agents_receive():
+    schemas = {"coder": load_schema("coder"), "reviewer": load_schema("reviewer")}
+    out = run_wave(wave_args(schemas=schemas))
+    assert out["result"]["slices"][0]["status"] == "done"
+    coder, reviewer = (s["schema"] for s in out["seen"])
+    assert coder == schemas["coder"]
+    # Round one makes the probes mandatory; the rest is the file.
+    reviewer["properties"]["probes"].pop("minItems")
+    assert reviewer == schemas["reviewer"]
+
+
+def test_a_wave_without_the_schemas_is_refused():
+    assert "args.schemas" in run_wave(wave_args())["error"]
