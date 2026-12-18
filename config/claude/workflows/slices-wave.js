@@ -110,7 +110,7 @@ async function runSlice(s) {
 // The script has no filesystem access: the caller passes skills/slices/schemas/{coder,reviewer}.json as args.schemas.
 if (!args.schemas || !args.schemas.coder || !args.schemas.reviewer) throw new Error('args.schemas is missing: pass the contents of skills/slices/schemas/coder.json and reviewer.json as { coder, reviewer }.')
 const unrehearsed = args.slices.filter(s => !s.rehearsal).map(s => s.id)
-if (unrehearsed.length) throw new Error(`No rehearsal record for ${unrehearsed.join(', ')}: run \`slices rehearse <loop dir> <slice>\` and pass the record id as the slice's \`rehearsal\`.`)
+if (unrehearsed.length) throw new Error(`No rehearsal record for ${unrehearsed.join(', ')}: run \`slices rehearse <loop dir> <slice> --run\` and pass the record id as the slice's \`rehearsal\`.`)
 if (!args.loop_dir) throw new Error('args.loop_dir is missing: pass the loop folder so each agent can run `slices scratch`.')
 
 // Slices sharing one checkout cannot each commit, so a review would have no frozen SHA.

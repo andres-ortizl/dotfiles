@@ -1006,6 +1006,8 @@ def migrate(
 NO_MATCH = re.compile(r"\b(no match(es)?|empty|zero|none|nothing|no output|0 (lines|matches|hits))\b|^\s*0\b|exit 1", re.I)
 IMMUTABLE = re.compile(r"^[\s>*-]*immutable_paths:\s*(.+?)\s*$", re.M)
 AC_LINE = re.compile(r"^\s*[-*]\s+(AC\d+):\s+`(.+?)`\s*->\s*(.*)$")
+AC_ANY = re.compile(r"^\s*[-*]?\s*\**(AC\d+)\**:")
+COULD_NOT_RUN = re.compile(r"can't open file|No such file")
 REVISION_ARG = re.compile(r"^(HEAD|origin/\S+|\S*~\d*|[0-9a-f]{7,40})$")
 OUTPUT_CAP = 20000
 
@@ -1073,40 +1075,50 @@ def rehearse(
     timeout: Annotated[int, typer.Option("--timeout", help="Seconds each command may run")] = 120,
     repo: Annotated[Path, typer.Option("--repo", help="A path inside the repository; the current folder by default")] = Path("."),
 ) -> None:
-    """Lint a slice's acceptance commands, optionally run them, and record a `rehearsal`.
+    """Lint a slice's acceptance commands; with --run, run them and record a `rehearsal` with each exit code.
 
-    It refuses a `git grep` with a range (A..B), a `cd -`, and a grep that expects no matches over a path
-    in immutable_paths (plan.md or the repo profile). Nothing is written when it refuses.
+    It refuses an AC line that does not parse, a `git grep` with a range (A..B), a `cd -`, and a grep that
+    expects no matches over a path in immutable_paths (plan.md or the repo profile). Without --run nothing is
+    recorded. With --run it refuses to record when a command exits 126 or 127 or its output says it found no file.
     """
     root = loop.expanduser()
     full = resolve_slice(root, slice_id)
-    commands = [m.groups() for line in slice_block(root, full) if (m := AC_LINE.match(line))]
+    block = slice_block(root, full)
+    commands = [m.groups() for line in block if (m := AC_LINE.match(line))]
+    unparsed = [m[1] for line in block if (m := AC_ANY.match(line)) and not AC_LINE.match(line)]
+    if unparsed:
+        raise CliError(f"{full} cannot be rehearsed:\n" + "\n".join(f"{ac}: does not parse as `AC<n>: `command` -> expected`" for ac in unparsed))
     if not commands:
         raise CliError(f"{full} has no `AC<n>: `command` -> expected` lines in plan.md")
     protected = immutable_paths(root)
     problems = [f"{ac}: {problem}" for ac, command, expected in commands for problem in lint_command(command, expected, protected)]
     if problems:
         raise CliError(f"{full} cannot be rehearsed:\n" + "\n".join(problems))
-    fields: dict[str, Any] = {"commands": len(commands), "ran": run}
-    if run:
-        top = Path(git("rev-parse", "--show-toplevel", cwd=repo.expanduser().resolve()))
-        out = []
-        for ac, command, _ in commands:
-            proc = subprocess.Popen(command, shell=True, cwd=top, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
-            try:
-                text, _ = proc.communicate(timeout=timeout)
-                code = str(proc.returncode)
-            except subprocess.TimeoutExpired:
-                os.killpg(proc.pid, signal.SIGKILL)
-                text, _ = proc.communicate()
-                code = "timeout"
-            out.append(f"$ {command}\nexit: {code}\n{text[:OUTPUT_CAP]}")
-        evidence = f"evidence/rehearsal/{full}.txt"
-        (root / evidence).parent.mkdir(parents=True, exist_ok=True)
-        (root / evidence).write_text("\n".join(out))
-        fields["evidence"] = evidence
-    rec = add_record(root, "rehearsal", "main", full, None, fields)
-    print(f"{full}: {len(commands)} commands " + ("ran, " + fields["evidence"] if run else "linted") + f" ({rec['id']})")
+    if not run:
+        print(f"{full}: {len(commands)} commands linted, no record written; rerun with --run to run them and record a rehearsal")
+        return
+    top = Path(git("rev-parse", "--show-toplevel", cwd=repo.expanduser().resolve()))
+    out, exits, broken = [], {}, []
+    for ac, command, _ in commands:
+        proc = subprocess.Popen(command, shell=True, cwd=top, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+        try:
+            text, _ = proc.communicate(timeout=timeout)
+            exits[ac] = proc.returncode
+        except subprocess.TimeoutExpired:
+            os.killpg(proc.pid, signal.SIGKILL)
+            text, _ = proc.communicate()
+            exits[ac] = None
+        missing = COULD_NOT_RUN.search(text)
+        if exits[ac] in (126, 127) or missing:
+            broken.append(f"{ac}: {command!r} could not run: " + (missing[0] if missing else f"exit {exits[ac]}"))
+        out.append(f"$ {command}\nexit: {'timeout' if exits[ac] is None else exits[ac]}\n{text[:OUTPUT_CAP]}")
+    evidence = f"evidence/rehearsal/{full}.txt"
+    (root / evidence).parent.mkdir(parents=True, exist_ok=True)
+    (root / evidence).write_text("\n".join(out))
+    if broken:
+        raise CliError(f"{full} not rehearsed; fix the plan, then rerun (output in {evidence}):\n" + "\n".join(broken))
+    rec = add_record(root, "rehearsal", "main", full, None, {"commands": len(commands), "ran": True, "evidence": evidence, "exits": exits})
+    print(f"{full}: {len(commands)} commands ran, {evidence} ({rec['id']})")
 
 
 def describe(r: dict[str, Any]) -> str:

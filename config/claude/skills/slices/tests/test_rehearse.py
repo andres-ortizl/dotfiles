@@ -72,18 +72,12 @@ def test_a_grep_that_expects_matches_may_cover_the_records(tmp_path):
     assert rehearse(loop(tmp_path, ("git grep -n OldName", "3 lines"))).returncode == 0
 
 
-def test_a_lint_pass_records_a_rehearsal_without_running(tmp_path):
+def test_a_lint_pass_without_run_writes_no_record(tmp_path):
     root = loop(tmp_path, ("echo hi", "hi"))
     done = rehearse(root)
     assert done.returncode == 0, done.stderr
-    (rec,) = records(root)
-    assert (rec["kind"], rec["slice"], rec["commands"], rec["ran"]) == (
-        "rehearsal",
-        "S1-first-thing",
-        1,
-        False,
-    )
-    assert "evidence" not in rec and not (root / "evidence").exists()
+    assert "no record" in done.stdout and "--run" in done.stdout
+    assert not (root / "log.jsonl").exists() and not (root / "evidence").exists()
 
 
 def test_run_executes_from_the_repo_root_and_writes_the_evidence(tmp_path):
@@ -111,6 +105,7 @@ def test_run_executes_from_the_repo_root_and_writes_the_evidence(tmp_path):
         rec["ran"] is True
         and rec["evidence"] == "evidence/rehearsal/S1-first-thing.txt"
     )
+    assert rec["exits"] == {"AC1": 0, "AC2": 3, "AC3": None}
 
 
 def test_the_profile_lists_immutable_paths_too(tmp_path):
@@ -132,3 +127,40 @@ def test_the_profile_lists_immutable_paths_too(tmp_path):
         env=env,
     )
     assert done.returncode == 1 and "docs/adr" in done.stderr
+
+
+@pytest.mark.parametrize(
+    ("command", "message"),
+    [
+        ("no-such-command-here", "exit 127"),
+        ("python3 no_such_file.py", "can't open file"),
+        ("cat missing.txt", "No such file"),
+    ],
+)
+def test_a_command_that_could_not_run_is_refused_and_recorded_nowhere(
+    tmp_path, command, message
+):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    root = loop(tmp_path / "loop", ("echo ok", "ok"), (command, "whatever"))
+    done = rehearse(root, "--run", cwd=repo)
+    assert done.returncode == 1 and "AC2" in done.stderr and message in done.stderr
+    assert not (root / "log.jsonl").exists()
+    assert "evidence/rehearsal/S1-first-thing.txt" in done.stderr
+
+
+def test_an_acceptance_line_that_does_not_parse_is_refused(tmp_path):
+    root = loop(tmp_path, ("echo hi", "hi"))
+    plan_file = root / "plan.md"
+    plan_file.write_text(
+        plan_file.read_text().replace(
+            "- **Ends in:**",
+            "  - AC2: `pytest x -q` (new) -> pass\n  - AC3: in `dir`, `make test` -> ok\n- **Ends in:**",
+            1,
+        )
+    )
+    done = rehearse(root)
+    assert done.returncode == 1 and "AC2" in done.stderr and "AC3" in done.stderr
+    assert "does not parse" in done.stderr
+    assert not (root / "log.jsonl").exists()

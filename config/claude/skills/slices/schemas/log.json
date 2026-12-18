@@ -170,6 +170,10 @@
           "description": "evidence/rehearsal/<slice>.txt, when they ran.",
           "type": "string"
         },
+        "exits": {
+          "description": "Exit code of each acceptance command by AC id; null when it timed out.",
+          "type": "object"
+        },
         "ran": {
           "description": "True when --run executed them.",
           "type": "boolean"
