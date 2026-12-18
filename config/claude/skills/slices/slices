@@ -444,29 +444,21 @@ def pr_missing_blockers(rows: list[dict[str, str]]) -> list[Finding]:
 
 
 def revision_blockers(loop: Path | None) -> list[Finding]:
-    """A "Decided for you" row that revises a logbook line is a blocker until a `revised:` line in logbook.md names that line."""
+    """A decision that revises a choice of the user is a blocker until the user records a decision that revises it."""
     if not loop:
         return []
-    lines = loop.read_text().split("\n")
-    start = next((i for i, line in enumerate(lines) if line.startswith("#") and line.lstrip("#").strip() == "Decided for you"), None)
-    header = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("|")), None) if start is not None else None
-    if header is None:
-        return []
-    names = cells(lines[header])
-    if "Revises" not in names:
-        return []
-    logbook = loop.parent / "logbook.md"
-    answers = [line for line in logbook.read_text().splitlines() if "revised:" in line] if logbook.is_file() else []
-    found: list[Finding] = []
-    for line in lines[header + 2 :]:
-        if not line.startswith("|"):
-            break
-        row_cells = cells(line)
-        revised = row_cells[names.index("Revises")] if len(row_cells) == len(names) else "none"
-        if revised.lower() not in ("", "none") and not any(revised in answer for answer in answers):
-            slice_id = row_cells[names.index("Slice")] if "Slice" in names else row_cells[0]
-            found.append(Finding(Kind.REVISION_UNCONFIRMED, f"{slice_id} revises {revised} and logbook.md has no `revised:` line naming it", {"slice": slice_id}))
-    return found
+    records = read_log(loop.parent)
+    decided = {r["id"]: r for r in records if r["kind"] == "decided"}
+    confirmed = {r["revises"] for r in decided.values() if r["by"] == "user" and "revises" in r}
+    return [
+        Finding(
+            Kind.REVISION_UNCONFIRMED,
+            f"{r['id']} ({r['slice']}) revises {r['revises']}, a choice of the user, and no decided record by the user revises {r['id']}",
+            {"slice": r["slice"], "record": r["id"]},
+        )
+        for r in decided.values()
+        if r["by"] != "user" and decided.get(r.get("revises", ""), {}).get("by") == "user" and r["id"] not in confirmed
+    ]
 
 
 def load_schema(name: str) -> dict[str, Any]:

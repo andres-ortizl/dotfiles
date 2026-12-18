@@ -1,57 +1,68 @@
-import json
+"""A decision by main that revises a choice of the user stays a loop blocker until the user confirms it."""
 
-LOOP = """# epic - loop
-
-| Slice | Goal | Status | Evidence | PR |
-|---|---|---|---|---|
-| S1 | x | pr | | https://github.com/o/r/pull/1 |
-
-## Decided for you
-
-| Date | Slice | Decided | Over | Why | Revert | Revises | Veto |
-|---|---|---|---|---|---|---|---|
-{rows}
-"""
-
-NONE_ROW = "| 2026-12-17 | S2 | a | b | c | d | none | |"
-REVISING_ROW = "| 2026-12-17 | S29 | routes | types | c | d | 2026-12-17 plan | |"
-ANSWER = "- **2026-12-18 S29:** revised: 2026-12-17 plan (types) -> routes; user answered: confirmed\n"
+from test_log import make_loop, record
 
 
-def loop_dir(tmp_path, rows, logbook=""):
-    (tmp_path / "loop.md").write_text(LOOP.format(rows="\n".join(rows)))
-    (tmp_path / "logbook.md").write_text("# logbook\n" + logbook)
-    return str(tmp_path)
+def decide(loop, *extra, by="main"):
+    fields = ["chosen=routes", "over=types", "why=simpler", "revert=revert it"]
+    return record(
+        loop,
+        "decided",
+        "--slice",
+        "S1",
+        "--by",
+        by,
+        *(fields if by != "user" else ["chosen=types"]),
+        *extra,
+    )
 
 
-def test_a_row_that_revises_without_a_recorded_answer_blocks(fake, tmp_path):
+def blockers(fake, loop):
     fake.pr(1)
-    done = fake.run("status", "--json", loop_dir(tmp_path, [NONE_ROW, REVISING_ROW]))
-    data = json.loads(done.stdout)
-    assert [b["kind"] for b in data["loop_blockers"]] == ["revision_unconfirmed"]
-    assert "S29" in data["loop_blockers"][0]["detail"]
+    return fake.status(str(loop))["loop_blockers"]
 
 
-def test_a_revised_line_naming_the_revised_line_clears_it(fake, tmp_path):
-    fake.pr(1)
-    data = fake.status(loop_dir(tmp_path, [REVISING_ROW], ANSWER))
-    assert data["loop_blockers"] == []
+def test_a_revision_of_a_user_choice_without_the_users_answer_blocks(fake, tmp_path):
+    loop = make_loop(tmp_path)
+    user = decide(loop, by="user")
+    revision = decide(loop, f"revises={user['id']}")
+    found = blockers(fake, loop)
+    assert [b["kind"] for b in found] == ["revision_unconfirmed"]
+    assert (
+        revision["id"] in found[0]["detail"] and found[0]["slice"] == "S1-first-thing"
+    )
 
 
-def test_a_revised_line_for_another_line_does_not_clear_it(fake, tmp_path):
-    fake.pr(1)
-    other = "- **2026-12-18 S29:** revised: 2026-12-10 S5 -> x; user answered: ok\n"
-    data = fake.status(loop_dir(tmp_path, [REVISING_ROW], other))
-    assert len(data["loop_blockers"]) == 1
+def test_the_users_answer_naming_the_revision_clears_it(fake, tmp_path):
+    loop = make_loop(tmp_path)
+    user = decide(loop, by="user")
+    revision = decide(loop, f"revises={user['id']}")
+    decide(loop, f"revises={revision['id']}", by="user")
+    assert blockers(fake, loop) == []
 
 
-def test_rows_that_revise_nothing_do_not_block(fake, tmp_path):
-    fake.pr(1)
-    data = fake.status(loop_dir(tmp_path, [NONE_ROW]))
-    assert data["loop_blockers"] == []
+def test_an_answer_for_another_record_does_not_clear_it(fake, tmp_path):
+    """L1 must not clear L10: the match is on the whole id."""
+    loop = make_loop(tmp_path)
+    user = decide(loop, by="user")
+    for i in range(8):
+        record(loop, "event", "--slice", "S1", f"text=e{i}")
+    revision = decide(loop, f"revises={user['id']}")
+    assert revision["id"] == "L10"
+    decide(loop, "revises=L1", by="user")
+    assert [b["kind"] for b in blockers(fake, loop)] == ["revision_unconfirmed"]
+
+
+def test_decisions_that_revise_nothing_or_a_main_decision_do_not_block(fake, tmp_path):
+    loop = make_loop(tmp_path)
+    first = decide(loop)
+    decide(loop, f"revises={first['id']}")
+    assert blockers(fake, loop) == []
 
 
 def test_check_exits_3_on_a_loop_blocker(fake, tmp_path):
+    loop = make_loop(tmp_path)
+    user = decide(loop, by="user")
+    decide(loop, f"revises={user['id']}")
     fake.pr(1)
-    path = loop_dir(tmp_path, [REVISING_ROW])
-    assert fake.run("status", "--check", path).returncode == 3
+    assert fake.run("status", "--check", str(loop)).returncode == 3
