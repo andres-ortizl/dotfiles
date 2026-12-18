@@ -68,7 +68,7 @@ def test_ready_pr_has_no_blockers(fake):
 def test_json_keys(fake):
     fake.pr(1)
     pr, data = only(fake)
-    assert set(data) == {"schema", "prs", "signals_open"}
+    assert set(data) == {"schema", "prs", "loop_blockers", "signals_open"}
     expected = {
         "pr",
         "repo",

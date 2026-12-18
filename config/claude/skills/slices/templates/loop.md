@@ -8,10 +8,10 @@ Status values: todo | coding | review | pr | bot-review | ready (PR slice: `read
 
 ## Decided for you
 
-Decisions taken without asking, under "Decide or stop". Veto a row and it becomes a fix slice.
+Decisions taken without asking, under "Decide or stop". Veto a row and it becomes a fix slice. `Revises` is `none`, or the logbook line of a user choice that the row changes, copied as it is written there.
 
-| Date | Slice | Decided | Over | Why | Revert | Veto |
-|---|---|---|---|---|---|---|
+| Date | Slice | Decided | Over | Why | Revert | Revises | Veto |
+|---|---|---|---|---|---|---|---|
 
 ## Follow-ups
 

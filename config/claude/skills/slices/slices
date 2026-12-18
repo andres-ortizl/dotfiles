@@ -65,6 +65,7 @@ class Kind(StrEnum):
     BASE_MOVED = "base_moved"
     STACK_PARENT_NOT_READY = "stack_parent_not_ready"
     DRAFT = "draft"
+    REVISION_UNCONFIRMED = "revision_unconfirmed"
 
 
 @dataclass
@@ -385,6 +386,32 @@ def count_open_signals(loop: Path | None) -> int | None:
     return sum(1 for line in lines if not OUTCOME_TAG.search(line))
 
 
+def revision_blockers(loop: Path | None) -> list[Finding]:
+    """A "Decided for you" row that revises a logbook line is a blocker until a `revised:` line in logbook.md names that line."""
+    if not loop:
+        return []
+    lines = loop.read_text().split("\n")
+    start = next((i for i, line in enumerate(lines) if line.startswith("#") and line.lstrip("#").strip() == "Decided for you"), None)
+    header = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("|")), None) if start is not None else None
+    if header is None:
+        return []
+    names = cells(lines[header])
+    if "Revises" not in names:
+        return []
+    logbook = loop.parent / "logbook.md"
+    answers = [line for line in logbook.read_text().splitlines() if "revised:" in line] if logbook.is_file() else []
+    found: list[Finding] = []
+    for line in lines[header + 2 :]:
+        if not line.startswith("|"):
+            break
+        row_cells = cells(line)
+        revised = row_cells[names.index("Revises")] if len(row_cells) == len(names) else "none"
+        if revised.lower() not in ("", "none") and not any(revised in answer for answer in answers):
+            slice_id = row_cells[names.index("Slice")] if "Slice" in names else row_cells[0]
+            found.append(Finding(Kind.REVISION_UNCONFIRMED, f"{slice_id} revises {revised} and logbook.md has no `revised:` line naming it", {"slice": slice_id}))
+    return found
+
+
 def plain_line(s: PrStatus) -> str:
     if s.state != "open":
         tail = (s.merge_commit or "")[:8] if s.state == "merged" else ""
@@ -398,7 +425,7 @@ def plain_line(s: PrStatus) -> str:
     )
 
 
-def render(statuses: list[PrStatus], signals_open: int | None) -> None:
+def render(statuses: list[PrStatus], signals_open: int | None, loop_blockers: list[Finding]) -> None:
     if sys.stdout.isatty() and "NO_COLOR" not in os.environ:
         table = Table()
         for column in ("PR", "State", "Base", "Head", "CI", "Greptile", "Threads", "Mergeable", "Behind", "Ready"):
@@ -415,6 +442,8 @@ def render(statuses: list[PrStatus], signals_open: int | None) -> None:
     else:
         for s in statuses:
             print(plain_line(s))
+    for blocker in loop_blockers:
+        print(f"loop blocker: {blocker.detail}")
     if signals_open is not None:
         print(f"signals: {signals_open} without outcome")
 
@@ -451,11 +480,13 @@ def status(
         time.sleep(interval)
         statuses = collect(refs)
     signals_open = count_open_signals(loop)
+    loop_blockers = revision_blockers(loop)
     if as_json:
-        print(json.dumps({"schema": SCHEMA, "prs": [s.to_json() for s in statuses], "signals_open": signals_open}, indent=2))
+        payload = {"schema": SCHEMA, "prs": [s.to_json() for s in statuses], "loop_blockers": [b.to_json() for b in loop_blockers], "signals_open": signals_open}
+        print(json.dumps(payload, indent=2))
     else:
-        render(statuses, signals_open)
-    if check and any(s.state == "open" and not s.ready for s in statuses):
+        render(statuses, signals_open, loop_blockers)
+    if check and (loop_blockers or any(s.state == "open" and not s.ready for s in statuses)):
         raise typer.Exit(EXIT_NOT_READY)
 
 
