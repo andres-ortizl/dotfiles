@@ -7,6 +7,7 @@ Never reads ~/.claude.json or any settings file: they can hold secrets.
 """
 
 import argparse
+import json
 import re
 import subprocess
 import time
@@ -19,6 +20,7 @@ DOTFILES = HOME / "code" / "dotfiles"
 DOTFILES_SKILLS = DOTFILES / "config" / "claude" / "skills"
 LINKED_DIRS = ["skills", "commands", "agents", "workflows"]
 LOOPS = HOME / ".artifacts"
+SLICES = Path(__file__).resolve().parents[1] / "slices" / "slices"
 OUTCOME = re.compile(r"\[(used|dup|dropped)")
 
 
@@ -134,16 +136,37 @@ def usage(names: list[str], days: int) -> Counter:
     return Counter({n: counts.get(n, 0) for n in names})
 
 
+def signal_records(loop: Path, *flags: str) -> list[dict]:
+    done = subprocess.run(
+        [str(SLICES), "log", str(loop), "--kind", "signal", "--json", *flags],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return json.loads(done.stdout)
+
+
 def open_signals() -> list[str]:
+    """Open signal records of each loop with a log.jsonl; the untagged signals.md bullets of an older loop."""
     found = []
-    for f in sorted(LOOPS.glob("*/loops/*/signals.md")):
-        lines = [
-            x for x in f.read_text(errors="ignore").splitlines() if x.startswith("- ")
-        ]
-        pending = sum(1 for x in lines if not OUTCOME.search(x))
+    for loop in sorted(LOOPS.glob("*/loops/*")):
+        if (loop / "log.jsonl").is_file():
+            pending, total = (
+                len(signal_records(loop, "--open")),
+                len(signal_records(loop)),
+            )
+        elif (loop / "signals.md").is_file():
+            lines = [
+                x
+                for x in (loop / "signals.md").read_text(errors="ignore").splitlines()
+                if x.startswith("- ")
+            ]
+            pending, total = sum(1 for x in lines if not OUTCOME.search(x)), len(lines)
+        else:
+            continue
         if pending:
             found.append(
-                f"{f.parent.relative_to(LOOPS)}: {pending} of {len(lines)} without outcome"
+                f"{loop.relative_to(LOOPS)}: {pending} of {total} without outcome"
             )
     return found
 
