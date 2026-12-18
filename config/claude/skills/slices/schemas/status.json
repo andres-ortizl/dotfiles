@@ -33,6 +33,13 @@
     }
   },
   "properties": {
+    "followups_open": {
+      "description": "Follow-ups without an outcome; null when the loop has no log.jsonl.",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
     "loop_blockers": {
       "description": "Blockers of the loop itself: revision_unconfirmed, pr_missing.",
       "items": {
@@ -198,7 +205,7 @@
       "const": 2
     },
     "signals_open": {
-      "description": "Signals without an outcome; null when the loop has no signal source or the target is a PR reference.",
+      "description": "Signal records without an outcome (untagged signals.md bullets on a loop with no log.jsonl); null when there is no source or the target is a PR reference.",
       "type": [
         "integer",
         "null"

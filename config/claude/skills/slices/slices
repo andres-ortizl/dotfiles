@@ -5,6 +5,8 @@
 # ///
 """slices: PR status with a JSON contract, loop-table edits and tests against another commit's source."""
 
+import datetime
+import fcntl
 import json
 import os
 import re
@@ -34,6 +36,9 @@ COMPARE_FILE_CAP = 300
 PR_URL = re.compile(r"github\.com/([^/\s]+)/([^/\s]+)/pull/(\d+)")
 PR_SHORT = re.compile(r"^([^/#\s]+/[^/#\s]+)#(\d+)$")
 STATUSES = ("todo", "coding", "review", "pr", "bot-review", "ready", "done", "merged", "blocked", "stopped", "folded")
+LOG_FILE = "log.jsonl"
+SCHEMAS = Path(__file__).resolve().parent / "schemas"
+PLAN_HEADING = re.compile(r"^###\s+([A-Za-z][A-Za-z0-9]*(?:-[a-z0-9]+)*):\s+(.+?)\s*$")
 OUTCOME_TAG = re.compile(r"\[(used|dup|dropped)")
 
 app = typer.Typer(
@@ -384,11 +389,22 @@ def collect(refs: list[tuple[str, int]]) -> list[PrStatus]:
 
 
 def count_open_signals(loop: Path | None) -> int | None:
-    signals = loop.parent / "signals.md" if loop else None
-    if not signals or not signals.is_file():
+    """Open signal records of log.jsonl; a loop that predates it counts the untagged bullets of signals.md."""
+    if not loop:
+        return None
+    if (loop.parent / LOG_FILE).is_file():
+        return len(open_records(read_log(loop.parent), "signal"))
+    signals = loop.parent / "signals.md"
+    if not signals.is_file():
         return None
     lines = [line for line in signals.read_text().splitlines() if line.startswith("- ")]
     return sum(1 for line in lines if not OUTCOME_TAG.search(line))
+
+
+def count_open_followups(loop: Path | None) -> int | None:
+    if not loop or not (loop.parent / LOG_FILE).is_file():
+        return None
+    return len(open_records(read_log(loop.parent), "followup"))
 
 
 def slice_rows(loop: Path | None) -> list[dict[str, str]]:
@@ -453,6 +469,223 @@ def revision_blockers(loop: Path | None) -> list[Finding]:
     return found
 
 
+def load_schema(name: str) -> dict[str, Any]:
+    return json.loads((SCHEMAS / f"{name}.json").read_text())
+
+
+def check_value(value: Any, schema: dict[str, Any], path: str = "$") -> list[str]:
+    """The JSON Schema subset schemas/ uses: type, enum, const, pattern, required, properties, items, additionalProperties, if/then/else."""
+    types = {"object": dict, "array": list, "string": str, "integer": int, "boolean": bool, "null": type(None)}
+    want = schema.get("type")
+    wants = [want] if isinstance(want, str) else want or []
+    if wants and not any(isinstance(value, types[w]) and not (w == "integer" and isinstance(value, bool)) for w in wants):
+        return [f"{path} {value!r} is not {'/'.join(wants)}"]
+    errors = []
+    if "enum" in schema and value not in schema["enum"]:
+        errors.append(f"{path} {value!r} is not one of {schema['enum']}")
+    if "const" in schema and value != schema["const"]:
+        errors.append(f"{path} {value!r} is not {schema['const']!r}")
+    if "pattern" in schema and isinstance(value, str) and not re.search(schema["pattern"], value):
+        errors.append(f"{path} {value!r} does not match {schema['pattern']}")
+    if isinstance(value, dict):
+        errors += [f"missing {key}" for key in schema.get("required", []) if key not in value]
+        props = schema.get("properties", {})
+        for key, item in value.items():
+            if key in props:
+                errors += check_value(item, props[key], f"{path}.{key}")
+            elif schema.get("additionalProperties") is False:
+                errors.append(f"unexpected field {key}")
+    if isinstance(value, list) and "items" in schema:
+        for i, item in enumerate(value):
+            errors += check_value(item, schema["items"], f"{path}[{i}]")
+    if "if" in schema:
+        branch = schema.get("then") if not check_value(value, schema["if"], path) else schema.get("else")
+        errors += check_value(value, branch, path) if branch else []
+    return errors
+
+
+def kind_schema(kind: str) -> dict[str, Any]:
+    schema = load_schema("log")
+    if kind not in schema["kinds"]:
+        raise CliError(f"unknown kind '{kind}'; kinds are {', '.join(schema['kinds'])}")
+    common, spec = schema["common"], schema["kinds"][kind]
+    return {
+        "type": "object",
+        "required": common["required"] + spec["required"],
+        "properties": {**common["properties"], **spec["properties"]},
+        "additionalProperties": False,
+        **{key: spec[key] for key in ("if", "then", "else") if key in spec},
+    }
+
+
+def parse_records(path: Path, text: str) -> list[dict[str, Any]]:
+    found = []
+    for number, line in enumerate(text.splitlines(), 1):
+        if line.strip():
+            try:
+                found.append(json.loads(line))
+            except json.JSONDecodeError as error:
+                raise CliError(f"{path}:{number} is not JSON ({error.msg})") from None
+    return found
+
+
+def read_log(loop: Path) -> list[dict[str, Any]]:
+    path = loop / LOG_FILE
+    return parse_records(path, path.read_text()) if path.is_file() else []
+
+
+def open_records(records: list[dict[str, Any]], kind: str) -> list[dict[str, Any]]:
+    closed = {r["closes"] for r in records if r["kind"] == "outcome"}
+    return [r for r in records if r["kind"] == kind and r["id"] not in closed]
+
+
+def plan_slices(loop: Path) -> dict[str, str]:
+    """Slice id -> name, from the `### <id>: <name>` headings of plan.md."""
+    plan = loop / "plan.md"
+    if not plan.is_file():
+        return {}
+    return {m[1]: m[2] for line in plan.read_text().splitlines() if (m := PLAN_HEADING.match(line))}
+
+
+def resolve_slice(loop: Path, token: str) -> str:
+    """The full id of a slice named by its id or by its bare S<n> prefix; the prefix matches exactly, never as a substring."""
+    if token == "plan":
+        return token
+    known = list(plan_slices(loop))
+    loop_md = loop / "loop.md"
+    known += [row["Slice"] for row in slice_rows(loop_md) if row.get("Slice")] if loop_md.is_file() else []
+    if token in known:
+        return token
+    hits = sorted({k for k in known if slice_prefix(k) == token})
+    if len(hits) == 1:
+        return hits[0]
+    raise CliError(f"no slice '{token}' in plan.md or loop.md" + (f"; it matches {', '.join(hits)}" if hits else ""))
+
+
+def coerce_fields(kind: str, items: list[str]) -> dict[str, Any]:
+    props = kind_schema(kind)["properties"]
+    fields: dict[str, Any] = {}
+    for item in items:
+        key, sep, raw = item.partition("=")
+        if not sep:
+            raise CliError(f"'{item}' is not field=value")
+        want = props.get(key, {}).get("type", "string")
+        try:
+            fields[key] = {"integer": int, "boolean": lambda v: {"true": True, "false": False}[v], "object": json.loads}.get(want, str)(raw)
+        except (ValueError, KeyError):
+            raise CliError(f"{key} must be {want}, got '{raw}'") from None
+    return fields
+
+
+def add_record(loop: Path, kind: str, by: str, slice_token: str | None, at: str | None, fields: dict[str, Any], *, migrating: bool = False) -> dict[str, Any]:
+    """Validate and append one record under a file lock, so ids stay unique when agents write at once."""
+    schema = kind_schema(kind)
+    if not loop.is_dir():
+        raise CliError(f"no loop folder {loop}")
+    if not migrating and not (loop / LOG_FILE).exists() and any((loop / name).exists() for name in ("signals.md", "logbook.md")):
+        raise CliError(f"{loop} still has signals.md or logbook.md; run `slices migrate {loop}` first")
+    with (loop / LOG_FILE).open("a+") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        handle.seek(0)
+        records = parse_records(loop / LOG_FILE, handle.read())
+        by_id = {r["id"]: r for r in records}
+        closes = by_id.get(fields.get("closes", ""))
+        if slice_token is None and kind == "outcome" and closes:
+            slice_token = closes["slice"]
+        if slice_token is None:
+            raise CliError("--slice is required")
+        rec = {
+            "id": f"L{max((int(r['id'][1:]) for r in records), default=0) + 1}",
+            "at": at or datetime.date.today().isoformat(),
+            "kind": kind,
+            "by": by,
+            "slice": slice_token if migrating else resolve_slice(loop, slice_token),
+            **fields,
+        }
+        errors = check_value(rec, schema)
+        errors += [f"{key} is empty" for key in schema["required"] if rec.get(key) == "" and not migrating]
+        if "closes" in fields and not closes:
+            errors.append(f"closes {fields['closes']} names no record")
+        if "revises" in fields and by_id.get(fields["revises"], {}).get("kind") != "decided":
+            errors.append(f"revises {fields['revises']} is not a decided record")
+        if errors:
+            raise CliError(f"{kind} record refused: " + "; ".join(errors))
+        handle.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    return rec
+
+
+@app.command(
+    epilog="Example: slices record <loop> decided --slice S3 chosen=routes over=types why=simpler revert='git revert'",
+)
+def record(
+    loop: Annotated[Path, typer.Argument(help="The loop folder")],
+    kind: Annotated[str, typer.Argument(help="Record kind; see schemas/log.json")],
+    fields: Annotated[list[str] | None, typer.Argument(help="field=value pairs; JSON for an object, true/false for a boolean")] = None,
+    slice_id: Annotated[str | None, typer.Option("--slice", help="Slice id or its bare S<n>, or plan; an outcome takes the slice of the record it closes")] = None,
+    by: Annotated[str, typer.Option("--by", help="main, user, coder, reviewer, explorer or hook")] = "main",
+    at: Annotated[str | None, typer.Option("--at", help="YYYY-MM-DD, today by default")] = None,
+) -> None:
+    """Append one typed record to log.jsonl and print it; it refuses a record that does not fit schemas/log.json."""
+    rec = add_record(loop.expanduser(), kind, by, slice_id, at, coerce_fields(kind, fields or []))
+    print(json.dumps(rec, ensure_ascii=False))
+
+
+def describe(r: dict[str, Any]) -> str:
+    kind = r["kind"]
+    if kind == "decided":
+        body = f"{r['chosen']}" + "".join(f" {label} {r[key]}" for label, key in (("over", "over"), ("because", "why"), ("; revert:", "revert")) if r.get(key))
+        return body + (f" (revises {r['revises']})" if "revises" in r else "")
+    if kind == "verdict":
+        f = r["findings"]
+        return f"{r['verdict']} {r['sha'][:8]} round {r['round']}, P0 {f['P0']} P1 {f['P1']} P2 {f['P2']}, acs {'pass' if r['acs_pass'] else 'fail'}"
+    if kind == "followup":
+        return f"{r['finding']} ({r['location']})"
+    if kind == "signal":
+        return f"[{r.get('scope', '?')}] {r['text']}" + (f" -> {r['fix']}" if r.get("fix") else "")
+    if kind == "outcome":
+        return f"closes {r['closes']}: {r['result']}" + "".join(f" {r[key]}" for key in ("ref", "why") if r.get(key))
+    if kind == "rehearsal":
+        return f"{r['commands']} commands, " + (f"ran, {r.get('evidence', '')}" if r["ran"] else "linted only")
+    return r["text"] + (f" ({r['evidence']})" if r.get("evidence") else "")
+
+
+@app.command(
+    "log",
+    epilog="Example: slices log <loop> --kind decided --slice S29",
+)
+def show_log(
+    loop: Annotated[Path, typer.Argument(help="The loop folder")],
+    kind: Annotated[str | None, typer.Option("--kind", help="Only this kind")] = None,
+    slice_id: Annotated[str | None, typer.Option("--slice", help="Only this slice (id or bare S<n>)")] = None,
+    open_only: Annotated[bool, typer.Option("--open", help="Only signals and follow-ups without an outcome")] = False,
+    record_id: Annotated[str | None, typer.Option("--id", help="Only this record, such as L12")] = None,
+    since: Annotated[str | None, typer.Option("--since", help="Only records on or after YYYY-MM-DD")] = None,
+    as_json: Annotated[bool, typer.Option("--json", help="Print a JSON array of records")] = False,
+) -> None:
+    """Print the records of log.jsonl as markdown lines; an outcome shows on the record it closes."""
+    root = loop.expanduser()
+    records = read_log(root)
+    wanted = resolve_slice(root, slice_id) if slice_id else None
+    outcomes = {r["closes"]: r for r in records if r["kind"] == "outcome"}
+    still_open = {r["id"] for kind_name in ("signal", "followup") for r in open_records(records, kind_name)}
+    chosen = [
+        r
+        for r in records
+        if (not kind or r["kind"] == kind)
+        and (not wanted or r["slice"] == wanted)
+        and (not record_id or r["id"] == record_id)
+        and (not since or r["at"] >= since)
+        and (not open_only or r["id"] in still_open)
+    ]
+    if as_json:
+        print(json.dumps(chosen, indent=2, ensure_ascii=False))
+        return
+    for r in chosen:
+        closed = outcomes.get(r["id"])
+        mark = f" -> {closed['result']}" + "".join(f" {closed[key]}" for key in ("ref",) if closed.get(key)) if closed else ""
+        print(f"- {r['id']} {r['at']} {r['slice']} {r['kind']} ({r['by']}): {describe(r)}{mark}")
+
+
 def plain_line(s: PrStatus) -> str:
     if s.state != "open":
         tail = (s.merge_commit or "")[:8] if s.state == "merged" else ""
@@ -466,8 +699,58 @@ def plain_line(s: PrStatus) -> str:
     )
 
 
-def render(statuses: list[PrStatus], signals_open: int | None, loop_blockers: list[Finding]) -> None:
-    if sys.stdout.isatty() and "NO_COLOR" not in os.environ:
+def loop_table(loop: Path, rows: list[dict[str, str]], statuses: list[PrStatus]) -> tuple[list[str], list[list[str]]]:
+    """One line per slice: what the user reads to learn where the loop stands."""
+    names = plan_slices(loop.parent)
+    records = read_log(loop.parent)
+    open_by = {kind: [r["slice"] for r in open_records(records, kind)] for kind in ("followup", "signal")}
+    table = []
+    for row in rows:
+        slice_id = row["Slice"]
+        verdicts = [r for r in records if r["kind"] == "verdict" and r["slice"] == slice_id]
+        last = f"{verdicts[-1]['verdict']} {verdicts[-1]['sha'][:8]} r{verdicts[-1]['round']}" if verdicts else ""
+        mine = [s for s in statuses if s.slice == slice_id]
+        ready = " ".join(
+            "yes" if s.ready else ("no: " + ",".join(sorted(k.value for k in s.kinds()))) if s.state == "open" else s.state for s in mine
+        )
+        table.append(
+            [
+                slice_id,
+                names.get(slice_id) or row.get("Goal", ""),
+                row.get("Status", ""),
+                last,
+                " ".join(s.url for s in mine) or row.get("PR", ""),
+                ready,
+                str(open_by["followup"].count(slice_id)),
+                str(open_by["signal"].count(slice_id)),
+            ]
+        )
+    return ["Slice", "Goal", "Status", "Verdict", "PR", "Ready", "Follow-ups", "Signals"], table
+
+
+def render(
+    statuses: list[PrStatus],
+    signals_open: int | None,
+    loop_blockers: list[Finding],
+    table: tuple[list[str], list[list[str]]] | None = None,
+    followups_open: int | None = None,
+) -> None:
+    tty = sys.stdout.isatty() and "NO_COLOR" not in os.environ
+    if table:
+        columns, body = table
+        if tty:
+            rich_table = Table()
+            for column in columns:
+                rich_table.add_column(column)
+            for cells_ in body:
+                rich_table.add_row(*cells_)
+            Console().print(rich_table)
+        else:
+            print("| " + " | ".join(columns) + " |")
+            print("|" + "---|" * len(columns))
+            for cells_ in body:
+                print("| " + " | ".join(c.replace("|", "\\|") for c in cells_) + " |")
+    elif tty:
         table = Table()
         for column in ("PR", "State", "Base", "Head", "CI", "Greptile", "Threads", "Mergeable", "Behind", "Ready"):
             table.add_column(column)
@@ -487,6 +770,8 @@ def render(statuses: list[PrStatus], signals_open: int | None, loop_blockers: li
         print(f"loop blocker: {blocker.detail}")
     if signals_open is not None:
         print(f"signals: {signals_open} without outcome")
+    if followups_open is not None:
+        print(f"follow-ups: {followups_open} open")
 
 
 def waiting(statuses: list[PrStatus]) -> list[PrStatus]:
@@ -498,7 +783,7 @@ def waiting(statuses: list[PrStatus]) -> list[PrStatus]:
 )
 def status(
     targets: Annotated[list[str], typer.Argument(help="A loop folder or loop.md, or PR URLs / owner/repo#N")],
-    as_json: Annotated[bool, typer.Option("--json", help="Print the JSON contract (schema 2, see schemas/status.json) instead of text")] = False,
+    as_json: Annotated[bool, typer.Option("--json", help="Print the JSON contract (schema 2, see schemas/status.json) instead of the table")] = False,
     check: Annotated[bool, typer.Option("--check", help="Exit 3 when any open PR is not ready")] = False,
     wait: Annotated[bool, typer.Option("--wait", help="Poll until no PR has ci_pending, bot_missing or mergeable_unknown")] = False,
     timeout: Annotated[int, typer.Option("--timeout", help="Seconds --wait polls before it exits 1")] = 1800,
@@ -510,7 +795,7 @@ def status(
     base_moved means commits on the base since the PR's merge base touch a file the PR changes.
     """
     loop, refs = parse_targets(targets)
-    if not refs:
+    if not refs and not slice_rows(loop):
         raise CliError("no PR links in the loop file; add the PR URLs to loop.md or pass PR references")
     deadline = time.monotonic() + timeout
     statuses = collect(refs)
@@ -521,14 +806,15 @@ def status(
         time.sleep(interval)
         statuses = collect(refs)
     signals_open = count_open_signals(loop)
+    followups_open = count_open_followups(loop)
     rows = slice_rows(loop)
     assign_slices(statuses, rows)
     loop_blockers = revision_blockers(loop) + pr_missing_blockers(rows)
     if as_json:
-        payload = {"schema": SCHEMA, "prs": [s.to_json() for s in statuses], "loop_blockers": [b.to_json() for b in loop_blockers], "signals_open": signals_open}
+        payload = {"schema": SCHEMA, "prs": [s.to_json() for s in statuses], "loop_blockers": [b.to_json() for b in loop_blockers], "signals_open": signals_open, "followups_open": followups_open}
         print(json.dumps(payload, indent=2))
     else:
-        render(statuses, signals_open, loop_blockers)
+        render(statuses, signals_open, loop_blockers, loop_table(loop, rows, statuses) if rows else None, followups_open)
     if check and (loop_blockers or any(s.state == "open" and not s.ready for s in statuses)):
         raise typer.Exit(EXIT_NOT_READY)
 

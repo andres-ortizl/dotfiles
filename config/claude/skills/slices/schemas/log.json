@@ -1,0 +1,259 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "common": {
+    "properties": {
+      "at": {
+        "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+        "type": "string"
+      },
+      "by": {
+        "enum": [
+          "main",
+          "user",
+          "coder",
+          "reviewer",
+          "explorer",
+          "hook"
+        ]
+      },
+      "id": {
+        "description": "Assigned by the CLI; other records refer to it.",
+        "pattern": "^L[0-9]+$",
+        "type": "string"
+      },
+      "kind": {
+        "enum": [
+          "event",
+          "decided",
+          "verdict",
+          "followup",
+          "signal",
+          "outcome",
+          "rehearsal"
+        ]
+      },
+      "legacy": {
+        "type": "boolean"
+      },
+      "slice": {
+        "description": "A slice id of plan.md or loop.md, or `plan`.",
+        "type": "string"
+      },
+      "text": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "id",
+      "at",
+      "kind",
+      "by",
+      "slice"
+    ]
+  },
+  "description": "One JSON object per line, written only by `slices record`. A record is valid when it satisfies `common` merged with `kinds[record.kind]` (properties and required joined, no other keys allowed). `if`/`else` inside a kind adds required keys. `legacy` marks a record made by `slices migrate` from free text.",
+  "kinds": {
+    "decided": {
+      "description": "A choice. By main or an agent it carries its alternatives; by user only `chosen` is required. `revises` names the decided record this one changes.",
+      "else": {
+        "required": [
+          "over",
+          "why",
+          "revert"
+        ]
+      },
+      "if": {
+        "properties": {
+          "by": {
+            "const": "user"
+          }
+        },
+        "required": [
+          "by"
+        ]
+      },
+      "properties": {
+        "chosen": {
+          "type": "string"
+        },
+        "over": {
+          "type": "string"
+        },
+        "revert": {
+          "type": "string"
+        },
+        "revises": {
+          "pattern": "^L[0-9]+$",
+          "type": "string"
+        },
+        "why": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "chosen"
+      ]
+    },
+    "event": {
+      "properties": {
+        "evidence": {
+          "description": "Path under evidence/.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "followup": {
+      "description": "A P2 finding left on a shipped slice; closed by an outcome.",
+      "properties": {
+        "finding": {
+          "type": "string"
+        },
+        "from": {
+          "enum": [
+            "reviewer",
+            "greptile"
+          ]
+        },
+        "location": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "finding",
+        "location"
+      ]
+    },
+    "outcome": {
+      "description": "Closes a signal or followup, or vetoes or drops a decided record.",
+      "properties": {
+        "closes": {
+          "pattern": "^L[0-9]+$",
+          "type": "string"
+        },
+        "ref": {
+          "description": "A group id, an issue link or the duplicate's L<n>.",
+          "type": "string"
+        },
+        "result": {
+          "enum": [
+            "used",
+            "dup",
+            "dropped",
+            "issue",
+            "fixed",
+            "vetoed"
+          ]
+        },
+        "why": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "closes",
+        "result"
+      ]
+    },
+    "rehearsal": {
+      "properties": {
+        "commands": {
+          "description": "Acceptance commands linted.",
+          "type": "integer"
+        },
+        "evidence": {
+          "description": "evidence/rehearsal/<slice>.txt, when they ran.",
+          "type": "string"
+        },
+        "ran": {
+          "description": "True when --run executed them.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "commands",
+        "ran"
+      ]
+    },
+    "signal": {
+      "description": "Friction an agent hit; closed by an outcome. `scope` is missing only on legacy records.",
+      "else": {
+        "required": [
+          "scope"
+        ]
+      },
+      "if": {
+        "required": [
+          "legacy"
+        ]
+      },
+      "properties": {
+        "fix": {
+          "type": "string"
+        },
+        "scope": {
+          "enum": [
+            "slice",
+            "repo",
+            "tooling",
+            "product"
+          ]
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "verdict": {
+      "properties": {
+        "acs_pass": {
+          "type": "boolean"
+        },
+        "findings": {
+          "additionalProperties": false,
+          "properties": {
+            "P0": {
+              "type": "integer"
+            },
+            "P1": {
+              "type": "integer"
+            },
+            "P2": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "P0",
+            "P1",
+            "P2"
+          ],
+          "type": "object"
+        },
+        "round": {
+          "type": "integer"
+        },
+        "sha": {
+          "type": "string"
+        },
+        "verdict": {
+          "enum": [
+            "ship",
+            "fix"
+          ]
+        }
+      },
+      "required": [
+        "verdict",
+        "sha",
+        "round",
+        "findings",
+        "acs_pass"
+      ]
+    }
+  },
+  "title": "log.jsonl record"
+}
