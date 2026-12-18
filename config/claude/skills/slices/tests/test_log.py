@@ -27,6 +27,7 @@ LOOP = """# epic - loop
 
 
 def make_loop(tmp_path):
+    tmp_path.mkdir(parents=True, exist_ok=True)
     (tmp_path / "plan.md").write_text(PLAN)
     (tmp_path / "loop.md").write_text(LOOP)
     return tmp_path

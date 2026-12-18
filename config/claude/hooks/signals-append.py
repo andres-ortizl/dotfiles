@@ -1,33 +1,18 @@
 #!/usr/bin/env python3
-"""PostToolUse on Agent: append the report's Signals entries to the signals.md of the loop its brief names.
+"""PostToolUse on Agent: hand the report to `slices ingest` for the loop its brief names.
 
-A slices-wave run is not an Agent call, so the main agent still copies the signals field of its result.
+A slices-wave run is not an Agent call: the main agent runs `slices ingest --wave` on its result.
 """
 
-import datetime
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
+SLICES = Path(__file__).resolve().parents[1] / "skills" / "slices" / "slices"
 LOOP = re.compile(r"(~|/Users/[^/\s]+)/\.artifacts/[\w.-]+/loops/[\w.-]+")
-NONE = re.compile(r'^\(?"?(none|ninguna|-)"?\)?\W*$', re.IGNORECASE)
-
-
-def signals(report: str) -> list[str]:
-    found = []
-    lines = report.splitlines()
-    for i, line in enumerate(lines):
-        if not line.startswith("Signals:"):
-            continue
-        first = line.removeprefix("Signals:").strip()
-        if first:
-            found.append(first)
-        for more in lines[i + 1 :]:
-            if not more.strip().startswith(("- [", "[")):
-                break
-            found.append(more.strip().removeprefix("- "))
-    return [s for s in found if not NONE.match(s)]
+SLICE = re.compile(r"^Slice (\S+) of epic", re.MULTILINE)
 
 
 def main() -> None:
@@ -35,26 +20,35 @@ def main() -> None:
     response = event.get("tool_response") or {}
     if not isinstance(response, dict) or response.get("status") != "completed":
         return
-    match = LOOP.search(event.get("tool_input", {}).get("prompt", ""))
-    if not match:
-        return
-    target = Path(match.group(0)).expanduser() / "signals.md"
-    if not target.is_file():
+    prompt = event.get("tool_input", {}).get("prompt", "")
+    match = LOOP.search(prompt)
+    loop = Path(match.group(0)).expanduser() if match else None
+    if not loop or not (loop / "plan.md").is_file():
         return
     report = "\n".join(
-        block.get("text", "")
-        for block in response.get("content") or []
-        if isinstance(block, dict)
+        b.get("text", "") for b in response.get("content") or [] if isinstance(b, dict)
     )
-    entries = signals(report)
-    if not entries:
-        return
-    date = datetime.date.today().isoformat()
     agent = response.get("agentType") or event.get("tool_input", {}).get(
-        "subagent_type", "agent"
+        "subagent_type", ""
     )
-    with target.open("a") as fh:
-        fh.writelines(f"- {date} [{agent}] {entry}\n" for entry in entries)
+    slice_id = SLICE.search(prompt)
+    done = subprocess.run(
+        [
+            str(SLICES),
+            "ingest",
+            str(loop),
+            "-",
+            "--slice",
+            slice_id[1] if slice_id else "plan",
+            "--role",
+            agent,
+        ],
+        input=report,
+        capture_output=True,
+        text=True,
+    )
+    if done.returncode:
+        print(done.stderr.strip(), file=sys.stderr)
 
 
 if __name__ == "__main__":

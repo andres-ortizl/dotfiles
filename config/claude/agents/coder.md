@@ -47,3 +47,5 @@ Signals: [scope] <friction you hit> -> <suggested fix>   (or "none")
 ```
 
 `scope` is `slice`, `repo`, `tooling` or `product` (a need of the product, for the backlog).
+
+Then repeat the report as one fenced `json` block that matches `~/code/dotfiles/config/claude/skills/slices/schemas/coder.json`. `slices ingest` reads the block; the lines above stay for the reader.

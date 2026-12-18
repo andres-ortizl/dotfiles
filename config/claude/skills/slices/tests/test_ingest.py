@@ -1,0 +1,223 @@
+"""`slices ingest` turns an agent report or a wave result into log records; the hook calls it."""
+
+import json
+import os
+import subprocess
+from pathlib import Path
+
+from conftest import SLICES
+from test_log import make_loop, records, slices
+
+HOOK = Path(__file__).resolve().parents[3] / "hooks" / "signals-append.py"
+
+CODER = {
+    "acceptance": [{"id": "AC1", "command": "c", "output": "o", "pass": True}],
+    "files_changed": ["a.py"],
+    "red_run": [],
+    "characterization": [],
+    "new_test_files": [],
+    "head": "abc1234def",
+    "decisions": [
+        {"chosen": "routes", "over": "types", "why": "simpler", "revert": "git revert"}
+    ],
+    "not_checked": "nothing",
+    "signals": ["[tooling] the guard refused a write -> allow it", "no scope here"],
+}
+
+FINDING = {
+    "n": 1,
+    "severity": "P2",
+    "title": "late nit",
+    "location": "a.py:3",
+    "problem": "p",
+    "fix": "f",
+}
+REVIEWER = {
+    "acceptance": [{"id": "AC1", "pass": True, "evidence": "e"}],
+    "findings": [FINDING],
+    "rules_read": [],
+    "probes": [],
+    "verdict": "ship",
+    "verdict_line": "Verdict: ship",
+    "not_checked": "n",
+    "signals": ["[repo] a rule was missing"],
+    "sha": "abc1234def",
+    "round": 2,
+}
+
+
+def report(payload, tail=""):
+    return "prose before\n\n```json\n" + json.dumps(payload) + "\n```\n" + tail
+
+
+def ingest(loop, text, *args):
+    return subprocess.run(
+        [str(SLICES), "ingest", str(loop), "-", *args],
+        input=text,
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_a_coder_report_gives_decisions_and_signals(tmp_path):
+    loop = make_loop(tmp_path)
+    done = ingest(loop, report(CODER), "--slice", "S1", "--role", "coder")
+    assert done.returncode == 0, done.stderr
+    kinds = [(r["kind"], r["by"], r["slice"]) for r in records(loop)]
+    assert kinds == [
+        ("decided", "coder", "S1-first-thing"),
+        ("signal", "coder", "S1-first-thing"),
+        ("signal", "coder", "S1-first-thing"),
+    ]
+    decided, scoped, unscoped = records(loop)
+    assert (
+        decided["chosen"] == "routes"
+        and scoped["scope"] == "tooling"
+        and scoped["fix"] == "allow it"
+    )
+    assert unscoped["legacy"] is True and "scope" not in unscoped
+
+
+def test_a_shipping_review_gives_a_verdict_and_its_p2_follow_ups(tmp_path):
+    loop = make_loop(tmp_path)
+    assert (
+        ingest(loop, report(REVIEWER), "--slice", "S1", "--role", "reviewer").returncode
+        == 0
+    )
+    verdict, followup, signal = records(loop)
+    assert (
+        verdict["kind"] == "verdict"
+        and verdict["sha"] == "abc1234def"
+        and verdict["round"] == 2
+    )
+    assert (
+        verdict["findings"] == {"P0": 0, "P1": 0, "P2": 1}
+        and verdict["acs_pass"] is True
+    )
+    assert followup["finding"] == "late nit" and followup["from"] == "reviewer"
+    assert signal["scope"] == "repo"
+
+
+def test_a_fix_review_keeps_its_p2_out_of_the_follow_ups(tmp_path):
+    loop = make_loop(tmp_path)
+    fix = {
+        **REVIEWER,
+        "verdict": "fix",
+        "findings": [{**FINDING, "severity": "P1"}, FINDING],
+    }
+    ingest(loop, report(fix), "--slice", "S1", "--role", "reviewer")
+    assert [r["kind"] for r in records(loop)] == ["verdict", "signal"]
+
+
+def test_a_report_that_breaks_its_schema_writes_nothing(tmp_path):
+    loop = make_loop(tmp_path)
+    bad = {k: v for k, v in CODER.items() if k != "decisions"}
+    done = ingest(loop, report(bad), "--slice", "S1", "--role", "coder")
+    assert done.returncode == 1 and "decisions" in done.stderr
+    assert not records(loop) if (loop / "log.jsonl").exists() else True
+
+
+def test_without_a_json_block_only_the_signals_lines_are_read(tmp_path):
+    loop = make_loop(tmp_path)
+    text = "A map.\n\nNot checked: x\nSignals: [repo] a thing -> fix it\n- [tooling] second\n"
+    assert ingest(loop, text, "--slice", "S12", "--role", "explorer").returncode == 0
+    first, second = records(loop)
+    assert (first["by"], first["scope"], first["fix"], second["scope"]) == (
+        "explorer",
+        "repo",
+        "fix it",
+        "tooling",
+    )
+    assert (
+        ingest(
+            loop, "Signals: none\n", "--slice", "S1", "--role", "explorer"
+        ).returncode
+        == 0
+    )
+    assert len(records(loop)) == 2
+
+
+WAVE = {
+    "epic": "e",
+    "wave": 1,
+    "slices": [
+        {
+            "id": "S1-first-thing",
+            "status": "done",
+            "rounds": 2,
+            "coded": CODER,
+            "review": REVIEWER,
+            "follow_ups": [FINDING],
+            "decisions": [{**CODER["decisions"][0], "round": 1}],
+            "signals": [
+                "[coder] [repo] from the coder -> fix",
+                "[reviewer] [tooling] from the reviewer",
+            ],
+        },
+        {
+            "id": "S12-other-thing",
+            "status": "stopped",
+            "gate": "dependency",
+            "reason": "needs a new package",
+            "rounds": 1,
+            "decisions": [],
+            "signals": [],
+        },
+    ],
+}
+
+
+def test_a_wave_result_gives_every_record_in_one_call(tmp_path):
+    loop = make_loop(tmp_path)
+    result = tmp_path / "wave.json"
+    result.write_text(json.dumps(WAVE))
+    done = slices("ingest", loop, "--wave", result)
+    assert done.returncode == 0, done.stderr
+    got = [(r["kind"], r["by"], r["slice"]) for r in records(loop)]
+    assert got == [
+        ("decided", "coder", "S1-first-thing"),
+        ("signal", "coder", "S1-first-thing"),
+        ("signal", "reviewer", "S1-first-thing"),
+        ("verdict", "reviewer", "S1-first-thing"),
+        ("followup", "reviewer", "S1-first-thing"),
+        ("event", "main", "S12-other-thing"),
+    ]
+    verdict = records(loop)[3]
+    assert verdict["sha"] == "abc1234def" and verdict["round"] == 2
+
+
+def hook(tmp_path, prompt, text, agent="explorer"):
+    event = {
+        "tool_input": {"prompt": prompt, "subagent_type": agent},
+        "tool_response": {
+            "status": "completed",
+            "agentType": agent,
+            "content": [{"type": "text", "text": text}],
+        },
+    }
+    return subprocess.run(
+        [str(HOOK)],
+        input=json.dumps(event),
+        capture_output=True,
+        text=True,
+        env={**os.environ, "HOME": str(tmp_path)},
+    )
+
+
+def test_the_hook_ingests_into_the_loop_its_brief_names(tmp_path):
+    loop = make_loop(tmp_path / ".artifacts" / "repo" / "loops" / "epic")
+    prompt = 'Slice S12 of epic "epic"\nLoop folder: ~/.artifacts/repo/loops/epic\n'
+    done = hook(tmp_path, prompt, "Signals: [repo] hook signal -> fix\n")
+    assert done.returncode == 0, done.stderr
+    (rec,) = records(loop)
+    assert (rec["slice"], rec["by"], rec["text"]) == (
+        "S12-other-thing",
+        "explorer",
+        "hook signal",
+    )
+
+
+def test_the_hook_files_a_brief_without_a_slice_under_plan(tmp_path):
+    loop = make_loop(tmp_path / ".artifacts" / "repo" / "loops" / "epic")
+    hook(tmp_path, "Map it. ~/.artifacts/repo/loops/epic", "Signals: [repo] x\n")
+    assert records(loop)[0]["slice"] == "plan"

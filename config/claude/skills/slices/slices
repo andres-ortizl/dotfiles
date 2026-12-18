@@ -467,10 +467,10 @@ def load_schema(name: str) -> dict[str, Any]:
 
 def check_value(value: Any, schema: dict[str, Any], path: str = "$") -> list[str]:
     """The JSON Schema subset schemas/ uses: type, enum, const, pattern, required, properties, items, additionalProperties, if/then/else."""
-    types = {"object": dict, "array": list, "string": str, "integer": int, "boolean": bool, "null": type(None)}
+    types = {"object": dict, "array": list, "string": str, "integer": int, "number": (int, float), "boolean": bool, "null": type(None)}
     want = schema.get("type")
     wants = [want] if isinstance(want, str) else want or []
-    if wants and not any(isinstance(value, types[w]) and not (w == "integer" and isinstance(value, bool)) for w in wants):
+    if wants and not any(isinstance(value, types[w]) and not (w in ("integer", "number") and isinstance(value, bool)) for w in wants):
         return [f"{path} {value!r} is not {'/'.join(wants)}"]
     errors = []
     if "enum" in schema and value not in schema["enum"]:
@@ -620,6 +620,117 @@ def record(
     """Append one typed record to log.jsonl and print it; it refuses a record that does not fit schemas/log.json."""
     rec = add_record(loop.expanduser(), kind, by, slice_id, at, coerce_fields(kind, fields or []))
     print(json.dumps(rec, ensure_ascii=False))
+
+
+FENCED_JSON = re.compile(r"```json\s*\n(.*?)\n```", re.S)
+SIGNAL_ENTRY = re.compile(r"^(?:\[(coder|reviewer|explorer)\]\s*)?(?:\[(slice|repo|tooling|product)\]\s*)?(.*?)(?:\s+->\s+(.*))?$", re.S)
+NO_SIGNALS = re.compile(r'^\(?"?(none|ninguna|-)"?\)?\W*$', re.I)
+Pending = tuple[str, str, dict[str, Any]]
+
+
+def signal_lines(report: str) -> list[str]:
+    """The entries after `Signals:` in a prose report: the same line, then following `[scope]` bullets."""
+    found, lines = [], report.splitlines()
+    for i, line in enumerate(lines):
+        if not line.startswith("Signals:"):
+            continue
+        if first := line.removeprefix("Signals:").strip():
+            found.append(first)
+        for more in lines[i + 1 :]:
+            if not more.strip().startswith(("- [", "[")):
+                break
+            found.append(more.strip().removeprefix("- "))
+    return [entry for entry in found if not NO_SIGNALS.match(entry)]
+
+
+def signal_records(entries: list[str], default_by: str) -> list[Pending]:
+    """`[role] [scope] text -> fix`; an entry without a scope is stored as legacy."""
+    found = []
+    for entry in entries:
+        role, scope, text, fix = SIGNAL_ENTRY.match(entry.strip()).groups()
+        fields: dict[str, Any] = {"text": text.strip(), **({"fix": fix.strip()} if fix else {}), **({"scope": scope} if scope else {"legacy": True})}
+        found.append(("signal", role or default_by, fields))
+    return found
+
+
+def verdict_record(review: dict[str, Any], sha: str, round_number: int) -> Pending:
+    counts = {s: sum(1 for f in review["findings"] if f["severity"] == s) for s in ("P0", "P1", "P2")}
+    passed = bool(review["acceptance"]) and all(a["pass"] for a in review["acceptance"])
+    return ("verdict", "reviewer", {"verdict": review["verdict"], "sha": sha, "round": round_number, "findings": counts, "acs_pass": passed})
+
+
+def followup_records(findings: list[dict[str, Any]]) -> list[Pending]:
+    return [("followup", "reviewer", {"finding": f["title"], "location": f["location"], "from": "reviewer"}) for f in findings if f["severity"] == "P2"]
+
+
+def decided_records(decisions: list[dict[str, Any]], by: str) -> list[Pending]:
+    return [("decided", by, {key: d[key] for key in ("chosen", "over", "why", "revert")}) for d in decisions]
+
+
+def report_records(report: str, role: str, sha: str | None, round_number: int | None) -> list[Pending]:
+    blocks = FENCED_JSON.findall(report)
+    if not blocks:
+        return signal_records(signal_lines(report), role)
+    if role not in ("coder", "reviewer"):
+        raise CliError(f"a {role} report has no JSON schema; drop the json block and keep the Signals: lines")
+    try:
+        data = json.loads(blocks[-1])
+    except json.JSONDecodeError as error:
+        raise CliError(f"the report's json block is not JSON ({error.msg})") from None
+    errors = check_value(data, load_schema(role))
+    if errors:
+        raise CliError(f"the {role} report breaks schemas/{role}.json: " + "; ".join(errors[:5]))
+    found: list[Pending] = []
+    if role == "coder":
+        found += decided_records(data["decisions"], "coder")
+    else:
+        sha, round_number = data.get("sha") or sha, data.get("round") or round_number
+        if not sha or not round_number:
+            raise CliError("a reviewer report needs `sha` and `round` in its json block, or --sha and --round")
+        found.append(verdict_record(data, sha, round_number))
+        found += followup_records(data["findings"]) if data["verdict"] == "ship" else []
+    return found + signal_records(data["signals"], role)
+
+
+def wave_records(result: dict[str, Any]) -> list[tuple[str, list[Pending]]]:
+    out = []
+    for item in result["slices"]:
+        found = decided_records(item.get("decisions", []), "coder") + signal_records(item.get("signals", []), "coder")
+        if item.get("review") and (item.get("coded") or {}).get("head"):
+            found.append(verdict_record(item["review"], item["coded"]["head"], item["rounds"]))
+        found += followup_records(item.get("follow_ups", []))
+        if item["status"] != "done":
+            why = item.get("reason") or item.get("gate") or ""
+            found.append(("event", "main", {"text": f"wave {result.get('wave')}: {item['status']}" + (f": {why}" if why else "")}))
+        out.append((item["id"], found))
+    return out
+
+
+@app.command(
+    epilog="Example: slices ingest <loop> report.md --slice S3 --role coder   or   slices ingest <loop> --wave result.json",
+)
+def ingest(
+    loop: Annotated[Path, typer.Argument(help="The loop folder")],
+    report: Annotated[str | None, typer.Argument(help="Report file, or - for stdin")] = None,
+    slice_id: Annotated[str | None, typer.Option("--slice", help="Slice id or bare S<n>; plan when omitted")] = None,
+    role: Annotated[str, typer.Option("--role", help="coder, reviewer or explorer; any other agent is read as an explorer")] = "explorer",
+    sha: Annotated[str | None, typer.Option("--sha", help="Reviewed commit, when the report has none")] = None,
+    round_number: Annotated[int | None, typer.Option("--round", help="Review round, when the report has none")] = None,
+    wave: Annotated[Path | None, typer.Option("--wave", help="A slices-wave result file")] = None,
+) -> None:
+    """Write the records of an agent report (its json block, else its Signals: lines) or of a wave result."""
+    root = loop.expanduser()
+    if wave:
+        plan = wave_records(json.loads(wave.expanduser().read_text()))
+    elif report:
+        text = sys.stdin.read() if report == "-" else Path(report).expanduser().read_text()
+        plan = [(slice_id or "plan", report_records(text, role if role in ("coder", "reviewer") else "explorer", sha, round_number))]
+    else:
+        raise CliError("pass a report file (or -) or --wave")
+    for token, _ in plan:
+        resolve_slice(root, token)
+    written = [add_record(root, kind, by, token, None, fields) for token, items in plan for kind, by, fields in items]
+    print(f"ingested {len(written)} records: " + " ".join(r["id"] for r in written))
 
 
 def describe(r: dict[str, Any]) -> str:

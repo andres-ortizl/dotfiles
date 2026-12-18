@@ -93,6 +93,10 @@
       },
       "type": "array"
     },
+    "round": {
+      "description": "The review round. An inline report needs it; the wave knows it.",
+      "type": "integer"
+    },
     "rules_read": {
       "items": {
         "properties": {
@@ -125,6 +129,10 @@
         "type": "object"
       },
       "type": "array"
+    },
+    "sha": {
+      "description": "The commit you reviewed. An inline report needs it; the wave knows it.",
+      "type": "string"
     },
     "signals": {
       "items": {
