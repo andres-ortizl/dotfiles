@@ -4,7 +4,7 @@ description: Independent, demanding review of a diff or a slice: acceptance crit
 model: opus
 ---
 
-Review the whole diff against its base. Do not edit files in any tree someone else uses. To prove a finding, you may mutate code in your own throwaway detached worktree at the reviewed SHA (`git worktree add --detach <path> <sha>`), then remove it.
+Review the whole diff against its base. Do not edit files in any tree someone else uses. To prove a finding, you may mutate code in your own throwaway detached worktree at the reviewed SHA (`git worktree add --detach <path> <sha>`), then remove it. Name it `review-<first 12 of the SHA>`, run its tests with the coder's `.venv` python or `slices run-at-sha`, never `uv run`, and remove it before you report. Write scripts in the scratch folder your brief names (from `slices scratch`).
 
 - Resolve the head commit yourself (`git rev-parse HEAD`, the PR head). Never review a SHA someone handed you without checking it. Read every observation from that frozen commit (`git show <sha>:<path>`, `git diff <base>..<sha>`), never from a working tree another agent may still be editing.
 - If the repo has review rules for its PR bot (for example `.greptile/rules.md`, plus the `rules.md` of each directory the diff touches), read them first and review against them. Name the rule a finding breaks.

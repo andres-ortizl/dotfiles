@@ -8,7 +8,7 @@ export const meta = {
   ],
 }
 
-// args: { epic, repo_path, wave, slices: [{ id, goal, out_of_scope, acceptance: [{id, command, expected}], touches, isolation }] }
+// args: { epic, repo_path, loop_dir, wave, slices: [{ id, goal, out_of_scope, acceptance: [{id, command, expected}], touches, isolation }] }
 const MAX_ROUNDS = 3
 
 const CODER_SCHEMA = {
@@ -157,9 +157,8 @@ function sliceBlock(s) {
   ].join('\n')
 }
 
-// Slices in one wave share the session scratchpad; a folder per slice keeps their scripts apart.
-function scratchRule(s) {
-  return `Write every script and scratch file in the folder ${args.epic}-${s.id} inside your scratchpad directory (create it), never at the scratchpad's top level. Start each script with a chdir to an absolute path.`
+function scratchRule(s, role, round) {
+  return `Run \`slices scratch ${args.loop_dir} ${s.id} --role ${role} --round ${round}\` first and write every script and scratch file in the folder it prints. Start each script with a chdir to an absolute path.`
 }
 
 function workspaceRule(s, previous) {
@@ -172,21 +171,21 @@ function workspaceRule(s, previous) {
   return `Work in ${args.repo_path}, on its current branch. No other slice runs in this wave. Commit your work there and report the branch, the head SHA and the files changed.`
 }
 
-function coderPrompt(s, findings, previous) {
+function coderPrompt(s, findings, previous, round) {
   const fix = findings
     ? `\n\nThe reviewer asked for fixes. Address each one, then re-prove every acceptance criterion:\n${JSON.stringify(findings, null, 2)}`
     : ''
-  return `${sliceBlock(s)}\n\n${workspaceRule(s, previous)} ${scratchRule(s)}\n\nImplement this slice. Write each new test first and run it before the code: put its command and failing output in red_run. A test that pins behaviour the slice keeps goes in characterization instead. List the new test files in new_test_files (git diff --name-only --diff-filter=A <base>..<head> -- '*test*'). Leave both lists empty only for a change with no new test, and say why in not_checked. Prove each acceptance criterion by running its command; put the real output in your report.\n\n${DECIDE_OR_STOP}${fix}`
+  return `${sliceBlock(s)}\n\n${workspaceRule(s, previous)} ${scratchRule(s, 'coder', round)}\n\nImplement this slice. Write each new test first and run it before the code: put its command and failing output in red_run. A test that pins behaviour the slice keeps goes in characterization instead. List the new test files in new_test_files (git diff --name-only --diff-filter=A <base>..<head> -- '*test*'). Leave both lists empty only for a change with no new test, and say why in not_checked. Prove each acceptance criterion by running its command; put the real output in your report.\n\n${DECIDE_OR_STOP}${fix}`
 }
 
-function reviewerPrompt(s, coded, earlierFindings) {
+function reviewerPrompt(s, coded, earlierFindings, round) {
   const where = `Review branch ${coded.branch} at ${coded.head}, from ${args.repo_path}: the coder's commits to these files: ${coded.files_changed.join(', ')}.`
   // The coder's worktree holds the branch; reviewing from it avoids depending on the shared checkout's state.
   const from = coded.worktree_path ? ` Run git from ${coded.worktree_path}.` : ''
   const earlier = earlierFindings
     ? `\n\nThe findings of the earlier round:\n${JSON.stringify(earlierFindings, null, 2)}`
     : ''
-  return `${sliceBlock(s)}\n\n${where}${from} ${scratchRule(s)}\n\nThe coder's report:\n${JSON.stringify(coded, null, 2)}${earlier}\n\nCheck the repository's rules before correctness: in rules_read, list each rule file you read, with every rule in it that applies to this diff and its result (pass, or the number of your finding). Re-run each acceptance criterion command yourself before you pass it. Run each test in red_run against the parent of the slice's first commit (the new test files only, in a throwaway detached worktree) and confirm it fails; a new test that passes there is a P1 finding.`
+  return `${sliceBlock(s)}\n\n${where}${from} ${scratchRule(s, 'reviewer', round)}\n\nThe coder's report:\n${JSON.stringify(coded, null, 2)}${earlier}\n\nCheck the repository's rules before correctness: in rules_read, list each rule file you read, with every rule in it that applies to this diff and its result (pass, or the number of your finding). Re-run each acceptance criterion command yourself before you pass it. Run each test in red_run against the parent of the slice's first commit (the new test files only, in a throwaway detached worktree) and confirm it fails; a new test that passes there is a P1 finding.`
 }
 
 async function runSlice(s) {
@@ -196,7 +195,7 @@ async function runSlice(s) {
   let coded = null
   let review = null
   for (let round = 1; round <= MAX_ROUNDS; round++) {
-    coded = await agent(coderPrompt(s, findings, coded), {
+    coded = await agent(coderPrompt(s, findings, coded, round), {
       label: `code ${s.id} r${round}`,
       phase: 'Code',
       agentType: 'coder',
@@ -215,7 +214,7 @@ async function runSlice(s) {
     if (unproven.length) return { id: s.id, status: 'blocked', reason: `new test files in neither red_run nor characterization: ${unproven.join(', ')}`, rounds: round, coded, decisions, signals }
     if (!coded.head) return { id: s.id, status: 'blocked', reason: 'coder reported no commit to review', rounds: round, coded, decisions, signals }
 
-    review = await agent(reviewerPrompt(s, coded, findings), {
+    review = await agent(reviewerPrompt(s, coded, findings, round), {
       label: `review ${s.id} r${round}`,
       phase: 'Review',
       agentType: 'reviewer',
@@ -235,6 +234,8 @@ async function runSlice(s) {
   }
   return { id: s.id, status: 'blocked', reason: `no ship after ${MAX_ROUNDS} rounds`, rounds: MAX_ROUNDS, coded, review, decisions, signals }
 }
+
+if (!args.loop_dir) throw new Error('args.loop_dir is missing: pass the loop folder so each agent can run `slices scratch`.')
 
 // Slices sharing one checkout cannot each commit, so a review would have no frozen SHA.
 const shared = args.slices.length > 1 ? args.slices.filter(s => s.isolation !== 'worktree').map(s => s.id) : []

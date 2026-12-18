@@ -75,10 +75,11 @@ Stop and ask only at these gates:
 Run one slice inline (coder, then reviewer) when the wave has one slice. Run a wave of two or more through the saved workflow:
 
 ```
-Workflow({ name: "slices-wave", args: { epic, repo_path, wave, slices: [ { id, goal, out_of_scope, acceptance: [{id, command, expected}], touches, isolation } ] } })
+Workflow({ name: "slices-wave", args: { epic, repo_path, loop_dir, wave, slices: [ { id, goal, out_of_scope, acceptance: [{id, command, expected}], touches, isolation } ] } })
 ```
 
 - When a slice starts, set it to `coding` in `loop.md`, and set its **Linear** ticket to In Progress with the Linear MCP.
+- Every brief names the scratch folder that `slices scratch <loop dir> <slice> --role <role> --round <n>` prints, and its agent writes every script and probe there. `slices-wave` briefs its agents to run that command; for a slice run inline, run it and put the path in the brief.
 - Two slices that run in parallel always run through `slices-wave`. Never hand-spawn parallel coders, and never fold a slice's own review into the PR review.
 - Pass the slice blocks from `plan.md` verbatim, with their packs' lines. Record the run id in `loop.md` next to the wave; resume a broken wave with `resumeFromRunId`. If the named workflow is not found, pass `scriptPath: "~/code/dotfiles/config/claude/workflows/slices-wave.js"`.
 - When it returns, check each slice's evidence yourself before you move it on: to `ship` when its **Ends in** line names a PR, otherwise to `done`. Check the AC commands and the reviewer's verdict line. Copy every `signals` entry into `signals.md` with the slice id, every `follow_ups` entry (the P2 findings left on a slice that shipped) into the "Follow-ups" table of `loop.md`, and every `decisions` entry as "Decide or stop" says. For a slice run inline, the `signals-append.py` hook copies its coder's and reviewer's `Signals:` lines into `signals.md` when the brief names the loop folder: name it in every brief, and copy only the follow-ups and decisions. A slice that returned `stopped` hit a gate: report the gate and the coder's reason to the user.
@@ -101,7 +102,7 @@ Run it for each slice whose **Ends in** line names a PR, once its reviewer passe
 Run it when the user says a slice's PR merged.
 
 1. Run `slices status` and check that the PR shows `merged`. If it does not, say so and stop.
-2. Set the slice to `merged` in `loop.md` and log the merge commit in `logbook.md`. Check its **Linear** ticket: Linear's integration usually moves it to Done on merge; if it did not, set Done with the Linear MCP.
+2. Set the slice to `merged` in `loop.md` and log the merge commit in `logbook.md`. Run `slices scratch <loop dir> <slice> --clean`. Check its **Linear** ticket: Linear's integration usually moves it to Done on merge; if it did not, set Done with the Linear MCP.
 3. When the slice has its own worktree, stop its stack the way the repository's profile says, then remove the worktree and its local branch. Before you remove anything, check that `git status --porcelain` in the worktree prints nothing; if it prints anything, keep the worktree and report the files.
 4. Name the next wave whose slices the merge unblocked, or say that the loop has only the retro left.
 

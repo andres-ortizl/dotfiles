@@ -8,6 +8,7 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -611,6 +612,35 @@ def run_at_sha(
         if removal.returncode:
             print(f"slices: could not remove {dest}; run `git worktree remove --force {dest}`", file=sys.stderr)
     raise typer.Exit(result.returncode)
+
+
+@app.command(
+    epilog="Example: slices scratch ~/.artifacts/myrepo/loops/my-epic S3 --role coder --round 2",
+)
+def scratch(
+    loop: Annotated[Path, typer.Argument(help="The loop folder")],
+    slice_id: Annotated[str, typer.Argument(metavar="SLICE", help="Slice id, such as S3")],
+    role: Annotated[str | None, typer.Option("--role", help="coder, reviewer or another role")] = None,
+    round_number: Annotated[int | None, typer.Option("--round", help="Review round")] = None,
+    clean: Annotated[bool, typer.Option("--clean", help="Remove the slice's whole scratch folder")] = False,
+) -> None:
+    """Create and print a slice's scratch folder: <loop>/scratch/<slice>/<role>-r<round>/ (role and round optional).
+
+    --clean removes <loop>/scratch/<slice>/ and prints nothing.
+    """
+    root = loop.expanduser()
+    if not root.is_dir():
+        raise CliError(f"no loop folder {root}")
+    if slice_id in ("", ".", "..") or "/" in slice_id or (role and "/" in role):
+        raise CliError(f"not a slice id or role: {slice_id} {role or ''}".strip())
+    base = root / "scratch" / slice_id
+    if clean:
+        shutil.rmtree(base, ignore_errors=True)
+        return
+    leaf = "-".join(part for part in (role, f"r{round_number}" if round_number is not None else None) if part)
+    folder = base / leaf if leaf else base
+    folder.mkdir(parents=True, exist_ok=True)
+    print(folder)
 
 
 def main() -> None:
