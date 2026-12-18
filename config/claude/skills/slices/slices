@@ -733,6 +733,218 @@ def ingest(
     print(f"ingested {len(written)} records: " + " ".join(r["id"] for r in written))
 
 
+STOP_WORDS = {"a", "an", "the", "of", "to", "in", "on", "for", "and", "or", "with", "per", "its", "is", "are", "as", "at", "by", "it", "from", "that", "this"}
+DATE = re.compile(r"^(\d{4}-\d{2}-\d{2})\b:?\s*")
+TAG = re.compile(r"\s*\[(used|dup|dropped)(?::\s*([^\]]*))?\]")
+DECIDED_LINE = re.compile(r"^(?:Q\d+\s+)?decided(?:\s*\(([^)]*)\))?\s*:?\s*(.*)$", re.I | re.S)
+USER_LINE = re.compile(r"^Andres:\s*(.*)$", re.S)
+KNOWN_ROLES = ("coder", "reviewer", "explorer")
+
+
+def slugify(name: str) -> str:
+    words = re.findall(r"[a-z0-9]+", re.sub(r"\b[A-Z]{2,}-\d+\b", "", name).lower())
+    return "-".join([w for w in words if w not in STOP_WORDS][:3])[:30].strip("-") or "slice"
+
+
+def section_end(lines: list[str], start: int) -> int:
+    return next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
+
+
+def section_rows(lines: list[str], heading: str) -> tuple[int, int, list[dict[str, str]]]:
+    """The heading's line, the end of its section and the rows of its table; (-1, -1, []) when absent."""
+    start = next((i for i, line in enumerate(lines) if line.startswith("#") and line.lstrip("#").strip() == heading), -1)
+    if start < 0:
+        return -1, -1, []
+    end = section_end(lines, start)
+    table = [line for line in lines[start:end] if line.startswith("|")]
+    names = cells(table[0]) if table else []
+    return start, end, [dict(zip(names, cells(line), strict=False)) for line in table[2:]]
+
+
+class Migration:
+    """Builds the records of one loop in memory, so a loop that breaks halfway leaves its files as they were."""
+
+    def __init__(self, ids: dict[str, str]):
+        self.ids = ids
+        self.records: list[dict[str, Any]] = []
+        self.date = ""
+
+    def slice_of(self, token: str | None) -> str:
+        if token in self.ids.values():
+            return token or "plan"
+        if token in self.ids:
+            return self.ids[token]
+        hits = {v for v in self.ids.values() if slice_prefix(v) == token}
+        return hits.pop() if len(hits) == 1 else "plan"
+
+    def add(self, kind: str, by: str, slice_token: str | None, at: str | None, **fields: Any) -> str:
+        self.date = at or self.date
+        rec = {"id": f"L{len(self.records) + 1}", "at": self.date, "kind": kind, "by": by, "slice": self.slice_of(slice_token), **fields}
+        if errors := check_value(rec, kind_schema(kind)):
+            raise CliError(f"cannot migrate {kind} record {rec}: " + "; ".join(errors))
+        self.records.append(rec)
+        return rec["id"]
+
+    def lead_slice(self, text: str) -> tuple[str | None, str]:
+        """A leading slice token, such as `S12 ` or `S12: `; the word plan stays in the text."""
+        match = re.match(r"^([A-Za-z][A-Za-z0-9]*)\b:?\s+", text)
+        if match and match[1] != "plan" and self.slice_of(match[1]) != "plan":
+            return match[1], text[match.end() :]
+        return None, text
+
+    def logbook_line(self, line: str) -> None:
+        text = line[2:].replace("**", "").strip()
+        dated = DATE.match(text)
+        at, text = (dated[1], text[dated.end() :]) if dated else (None, text)
+        token, text = self.lead_slice(text)
+        by, rest = None, text
+        if match := DECIDED_LINE.match(text):
+            who = match[1] or ""
+            by, rest = ("user" if re.search(r"andres|user", who, re.I) else "main"), match[2]
+        elif match := USER_LINE.match(text):
+            by, rest = "user", match[1]
+        if by:
+            token = token or self.lead_slice(rest)[0]
+            rest = self.lead_slice(rest)[1]
+            fields = {"chosen": rest, "legacy": True} | ({} if by == "user" else {"over": "", "why": "", "revert": ""})
+            self.add("decided", by, token, at, **fields)
+        else:
+            self.add("event", "main", token, at, text=text)
+
+    def signal_line(self, line: str) -> None:
+        text = line[2:].strip()
+        tag = TAG.search(text)
+        text = TAG.sub("", text, count=1).strip()
+        dated = DATE.match(text)
+        at, text = (dated[1], text[dated.end() :]) if dated else (None, text)
+        by, scope, token = "main", None, None
+        while match := re.match(r"^\[([^\]]+)\]\s*", text):
+            word, text = match[1], text[match.end() :]
+            if word in ("slice", "repo", "tooling", "product"):
+                scope = word
+            elif word == "plan" or self.slice_of(word) != "plan":
+                token = word
+            else:
+                by = word if word in KNOWN_ROLES else "explorer"
+        lead, text = self.lead_slice(text)
+        body, _, fix = text.partition(" -> ")
+        fields: dict[str, Any] = {"text": body.strip(), **({"fix": fix.strip()} if fix.strip() else {}), **({"scope": scope} if scope else {"legacy": True})}
+        made = self.add("signal", by, token or lead, at, **fields)
+        if tag:
+            self.add("outcome", "main", None, None, closes=made, result=tag[1], **({"why": tag[2]} if tag[2] else {}))
+
+
+def followup_result(outcome: str) -> tuple[str, str] | None:
+    lowered = outcome.lower()
+    if not lowered or lowered == "open":
+        return None
+    if lowered.startswith("issue"):
+        return "issue", outcome.removeprefix("issue").strip()
+    if lowered.startswith("dropped"):
+        return "dropped", outcome.removeprefix("dropped").strip(" :")
+    return "fixed", outcome
+
+
+@app.command(
+    epilog="Example: slices migrate ~/.artifacts/myrepo/loops/my-epic",
+)
+def migrate(loop: Annotated[Path, typer.Argument(help="A loop folder with loop.md, logbook.md and signals.md")]) -> None:
+    """Turn an open loop of free-text files into slugged slice ids, a slice-only loop.md and log.jsonl.
+
+    Each signals.md bullet, logbook bullet, "Decided for you" row and "Follow-ups" row becomes a record;
+    the old files move to legacy/. Run it once per loop; it refuses a loop that has a log.jsonl.
+    """
+    root = loop.expanduser()
+    if (root / LOG_FILE).exists():
+        raise CliError(f"{root} already has a {LOG_FILE}; nothing to migrate")
+    for name in ("plan.md", "loop.md"):
+        if not (root / name).is_file():
+            raise CliError(f"no {name} in {root}")
+    plan_lines = (root / "plan.md").read_text().split("\n")
+    loop_text = (root / "loop.md").read_text()
+    lines = loop_text.split("\n")
+    start, _, slice_table = section_rows(lines, "Slices")
+    if start < 0:
+        head = next((i for i, line in enumerate(lines) if line.startswith("| Slice")), None)
+        if head is None:
+            raise CliError("loop.md has no slice table")
+        lines.insert(head, "## Slices\n")
+        start, _, slice_table = section_rows(lines, "Slices")
+    ids: dict[str, str] = {}
+    taken: set[str] = set()
+
+    def slugged(old: str, name: str) -> str:
+        new = old if "-" in old else f"{old}-{slugify(name)}"
+        while new in taken:
+            new += "-2"
+        taken.add(new)
+        return new
+
+    for i, line in enumerate(plan_lines):
+        if match := PLAN_HEADING.match(line):
+            ids[match[1]] = slugged(match[1], match[2])
+            plan_lines[i] = f"### {ids[match[1]]}: {match[2]}"
+    for row in slice_table:
+        if row["Slice"] not in ids:
+            goal = re.sub(r"^added:?\s*", "", row.get("Goal", "")) or row["Slice"]
+            ids[row["Slice"]] = slugged(row["Slice"], goal)
+            plan_lines += ["", f"### {ids[row['Slice']]}: {goal}" + (" (added)" if row.get("Goal", "").startswith("added") else "")]
+    migration = Migration(ids)
+    for name in ("logbook.md", "signals.md"):
+        if (root / name).is_file():
+            migration.date = migration.date or next((m[1] for line in (root / name).read_text().splitlines() if (m := DATE.match(line.removeprefix("- ")))), "")
+    migration.date = migration.date or datetime.date.today().isoformat()
+    if (root / "logbook.md").is_file():
+        for line in (root / "logbook.md").read_text().splitlines():
+            if line.startswith("- "):
+                migration.logbook_line(line)
+    _, _, decided = section_rows(lines, "Decided for you")
+    for row in decided:
+        chosen = row.get("Decided", "")
+        struck = chosen.startswith("~~")
+        revises = row.get("Revises", "none")
+        why = row.get("Why", "") + (f" (revises {revises})" if revises.lower() not in ("", "none") else "")
+        made = migration.add("decided", "main", row.get("Slice"), row.get("Date") if DATE.match(row.get("Date", "")) else None, chosen=chosen.replace("~~", ""), over=row.get("Over", ""), why=why, revert=row.get("Revert", ""))
+        if struck:
+            migration.add("outcome", "main", None, None, closes=made, result="dropped", why="superseded")
+        if row.get("Veto"):
+            migration.add("outcome", "main", None, None, closes=made, result="vetoed", why=row["Veto"])
+    _, _, followups = section_rows(lines, "Follow-ups")
+    for row in followups:
+        made = migration.add("followup", "main", row.get("Slice"), None, finding=row.get("Finding", ""), location=row.get("Location", ""))
+        if result := followup_result(row.get("Outcome", "")):
+            migration.add("outcome", "main", None, None, closes=made, result=result[0], **({"ref": result[1]} if result[0] == "issue" and result[1] else {"why": result[1]} if result[1] else {}))
+    if (root / "signals.md").is_file():
+        for line in (root / "signals.md").read_text().splitlines():
+            if line.startswith("- "):
+                migration.signal_line(line)
+
+    keep = [c for c in cells(next(line for line in lines[start:] if line.startswith("|"))) if c not in ("Goal", "Evidence")]
+    table = ["| " + " | ".join(keep) + " |", "|" + "---|" * len(keep)]
+    for row in slice_table:
+        if row.get("Evidence"):
+            migration.add("event", "main", row["Slice"], None, text=row["Evidence"])
+        row = {**row, "Slice": ids[row["Slice"]], "Status": {"doing": "coding"}.get(row.get("Status", ""), row.get("Status", ""))}
+        table.append("| " + " | ".join(row.get(c, "") for c in keep) + " |")
+    template_status = next(line for line in (SCHEMAS.parent / "templates" / "loop.md").read_text().splitlines() if line.startswith("Status values:"))
+    body = [line for line in lines[:start] if not line.startswith("Status values:")]
+    new_loop = "\n".join(body[:-1] if body and body[-1] == "" else body) + f"\n{template_status}\n\n## Slices\n\n" + "\n".join(table) + "\n"
+    for i, line in enumerate(lines):
+        if line.startswith("## ") and line[3:].strip() not in ("Slices", "Decided for you", "Follow-ups"):
+            new_loop += "\n" + "\n".join(lines[i : section_end(lines, i)]).rstrip() + "\n"
+    legacy = root / "legacy"
+    legacy.mkdir(exist_ok=True)
+    (legacy / "loop.md").write_text(loop_text)
+    for name in ("logbook.md", "signals.md"):
+        if (root / name).is_file():
+            shutil.move(root / name, legacy / name)
+    (root / "loop.md").write_text(new_loop)
+    (root / "plan.md").write_text("\n".join(plan_lines))
+    (root / LOG_FILE).write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in migration.records))
+    counts = {kind: sum(1 for r in migration.records if r["kind"] == kind) for kind in load_schema("log")["kinds"]}
+    print("migrated: " + ", ".join(f"{n} {kind}" for kind, n in counts.items() if n))
+
+
 def describe(r: dict[str, Any]) -> str:
     kind = r["kind"]
     if kind == "decided":
