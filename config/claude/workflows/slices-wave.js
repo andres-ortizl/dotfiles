@@ -65,7 +65,12 @@ const CODER_SCHEMA = {
 
 const DECIDE_OR_STOP = `Decide reversible choices inside the slice's goal yourself: take the simplest option that meets the goal and report it in decisions. Fill stop, and leave the change unfinished, only before you add a dependency, change a public API or contract outside the slice, delete data, touch security, permissions or production infrastructure, launch a run expected to take more than 20 minutes, or when an acceptance criterion cannot be met as written.`
 
-const REVIEW_SCHEMA = {
+function reviewSchema(round) {
+  const schema = REVIEW_BASE
+  return round === 1 ? { ...schema, properties: { ...schema.properties, probes: { ...schema.properties.probes, minItems: 1 } } } : schema
+}
+
+const REVIEW_BASE = {
   type: 'object',
   properties: {
     acceptance: {
@@ -109,18 +114,18 @@ const REVIEW_SCHEMA = {
         required: ['file', 'rules'],
       },
     },
-    gates: {
+    probes: {
       type: 'array',
-      description: 'One per check, readiness probe, lock or guard the diff adds; empty only when it adds none.',
+      description: 'One per reader, guard, stored object and UI state the diff adds or changes; empty only when it changes none.',
       items: {
         type: 'object',
         properties: {
-          name: { type: 'string' },
+          target: { type: 'string' },
           location: { type: 'string' },
-          accepts_wrongly: { type: 'string', description: 'The input or state it should refuse that you tried, or "none found".' },
-          evidence: { type: 'string', description: 'The command you ran and its output.' },
+          inputs: { type: 'string', description: 'The inputs you ran: missing, garbage, truncated, another owner\'s, empty or failed state, a value from a newer writer.' },
+          result: { type: 'string', description: 'What it did with them, with the command and its output.' },
         },
-        required: ['name', 'location', 'accepts_wrongly', 'evidence'],
+        required: ['target', 'location', 'inputs', 'result'],
       },
     },
     verdict: { type: 'string', enum: ['ship', 'fix'] },
@@ -128,7 +133,7 @@ const REVIEW_SCHEMA = {
     not_checked: { type: 'string' },
     signals: { type: 'array', items: { type: 'string' } },
   },
-  required: ['acceptance', 'rules_read', 'findings', 'gates', 'verdict', 'verdict_line', 'not_checked', 'signals'],
+  required: ['acceptance', 'rules_read', 'findings', 'probes', 'verdict', 'verdict_line', 'not_checked', 'signals'],
 }
 
 function sliceBlock(s) {
@@ -201,7 +206,7 @@ async function runSlice(s) {
       label: `review ${s.id} r${round}`,
       phase: 'Review',
       agentType: 'reviewer',
-      schema: REVIEW_SCHEMA,
+      schema: reviewSchema(round),
     })
     if (!review) return { id: s.id, status: 'blocked', reason: 'reviewer died', rounds: round, coded, decisions, signals }
     signals.push(...review.signals.map(x => `[reviewer] ${x}`))
