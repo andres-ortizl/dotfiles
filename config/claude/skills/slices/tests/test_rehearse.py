@@ -235,3 +235,21 @@ def test_a_rehearsal_cannot_be_written_by_hand(tmp_path):
     )
     assert done.returncode == 1 and "slices rehearse" in done.stderr
     assert not (root / "log.jsonl").exists()
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        "SKILL.md:61:   an exit 126 or 127, `command not found`, or",
+        "docs/x.md:3: bash: foo: command not found",
+        "tests/test_x.py::test_lookup  key: not found",
+    ],
+)
+def test_data_that_mentions_not_found_is_recorded(tmp_path, output):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    root = loop(tmp_path / "loop", (f"printf '%s\\n' '{output}'", "a line"))
+    done = rehearse(root, "--run", cwd=repo)
+    assert done.returncode == 0, done.stderr
+    assert [r["kind"] for r in records(root)] == ["rehearsal"]

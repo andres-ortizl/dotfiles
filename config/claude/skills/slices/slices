@@ -592,7 +592,7 @@ def append_records(loop: Path, items: list[NewRecord], *, migrating: bool = Fals
     if not loop.is_dir():
         raise CliError(f"no loop folder {loop}")
     if not migrating and not (loop / LOG_FILE).exists() and any((loop / name).exists() for name in ("signals.md", "logbook.md")):
-        raise CliError(f"{loop} still has signals.md or logbook.md; run `slices migrate {loop}` first")
+        raise CliError(f"{loop} still has signals.md or logbook.md; run `slices migrate {loop} --user <NAME>` first")
     with (loop / LOG_FILE).open("a+") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
         handle.seek(0)
@@ -899,7 +899,7 @@ def followup_result(outcome: str) -> tuple[str, str] | None:
 
 
 @app.command(
-    epilog="Example: slices migrate ~/.artifacts/myrepo/loops/my-epic",
+    epilog="Example: slices migrate ~/.artifacts/myrepo/loops/my-epic --user Robin",
 )
 def migrate(
     loop: Annotated[Path, typer.Argument(help="A loop folder with loop.md, logbook.md and signals.md")],
@@ -1014,7 +1014,8 @@ IMMUTABLE = re.compile(r"^[\s>*-]*immutable_paths:\s*(.+?)\s*$", re.M)
 AC_LINE = re.compile(r"^\s*[-*]\s+(AC\d+):\s+`(.+?)`\s*->\s*(.*)$")
 AC_ANY = re.compile(r"^\s*[-*]?\s*\**(AC\d+)\**:")
 COULD_NOT_RUN = re.compile(r"can't open file|No such file")
-COMMAND_NOT_FOUND = re.compile(r"command not found|: not found$", re.M)
+# Only the shell's own error line: grep or pytest output that quotes the phrase starts with `path:line:`.
+COMMAND_NOT_FOUND = re.compile(r"^(?:\S*/)?(?:ba|z|da)?sh:(?: line \d+:| \d+:)? (?:\S+: command not found|command not found: \S+|\S+: not found)$", re.M)
 MISSING_PATH = re.compile(r"can't open file '([^']+)'|(\S+): No such file or directory|No such file or directory: '([^']+)'")
 NEW_FILE = re.compile(r"`([^`]+)`\s*\(new\)")
 REVISION_ARG = re.compile(r"^(HEAD|origin/\S+|\S*~\d*|[0-9a-f]{7,40})$")
@@ -1338,7 +1339,9 @@ def status_html(payload: dict[str, Any], name: str, generated: str) -> str:
     summary = ", ".join(f"{n} {esc(status)}" for status, n in counts.items()) or "no slices"
     parts = [
         f"<h1>{esc(name)}</h1>",
-        f"<p>Generated {esc(generated)}. Slices: {summary}. Signals open: {esc(str(payload['signals_open']))}.</p>",
+        f"<p>Generated {esc(generated)}. Slices: {summary}."
+        + "".join(f" {label}: {esc(str(payload.get(key)))}." for key, label in (("signals_open", "Signals open"), ("followups_open", "Follow-ups open")) if payload.get(key) is not None)
+        + "</p>",
     ]
     if payload["loop_blockers"]:
         items = "".join(f"<li><b>{esc(b['kind'])}</b>: {esc(b['detail'])}</li>" for b in payload["loop_blockers"])
