@@ -39,6 +39,10 @@
         "description": "A slice id of plan.md or loop.md, or `plan`.",
         "type": "string"
       },
+      "source": {
+        "description": "file:line of the free-text line a migrated record came from.",
+        "type": "string"
+      },
       "text": {
         "type": "string"
       }

@@ -47,6 +47,7 @@ P2 findings.
 | S1 | field named - accepted | `atomic.py` | fix in S30 |
 | S2 | docstrings | `checks.py` | open |
 | S12 | issue one | `x.py` | issue https://github.com/o/r/issues/5 |
+| S2 | a fourth | `z.py` | fixed in S22 |
 """
 
 SIGNALS = """# epic - signals
@@ -69,6 +70,10 @@ LOGBOOK = """# epic - logbook
 """
 
 
+def migrate(loop, *args):
+    return slices("migrate", loop, "--user", "Andres", *args)
+
+
 def legacy_loop(tmp_path):
     for name, text in (
         ("plan.md", PLAN),
@@ -82,12 +87,12 @@ def legacy_loop(tmp_path):
 
 def test_migrate_counts_every_old_line_once(tmp_path):
     loop = legacy_loop(tmp_path)
-    done = slices("migrate", loop)
+    done = migrate(loop)
     assert done.returncode == 0, done.stderr
     assert Counter(r["kind"] for r in records(loop)) == {
         "decided": 6,
-        "event": 3,
-        "followup": 3,
+        "event": 4,
+        "followup": 4,
         "signal": 5,
         "outcome": 6,
     }
@@ -96,7 +101,7 @@ def test_migrate_counts_every_old_line_once(tmp_path):
 
 def test_slugs_come_from_the_plan_headings_and_reach_every_file(tmp_path):
     loop = legacy_loop(tmp_path)
-    slices("migrate", loop)
+    migrate(loop)
     plan = (loop / "plan.md").read_text()
     assert "### S1-system-workflow-config: system workflow per config hash" in plan
     assert (
@@ -125,19 +130,19 @@ def test_slugs_come_from_the_plan_headings_and_reach_every_file(tmp_path):
 
 def test_old_files_move_to_legacy_and_the_loop_reads_as_before(tmp_path):
     loop = legacy_loop(tmp_path)
-    slices("migrate", loop)
+    migrate(loop)
     assert sorted(p.name for p in (loop / "legacy").iterdir()) == [
         "logbook.md",
         "loop.md",
         "signals.md",
     ]
     assert not (loop / "signals.md").exists() and not (loop / "logbook.md").exists()
-    assert slices("migrate", loop).returncode == 1
+    assert migrate(loop).returncode == 1
 
 
 def test_signals_decisions_and_outcomes_keep_their_meaning(tmp_path):
     loop = legacy_loop(tmp_path)
-    slices("migrate", loop)
+    migrate(loop)
     got = records(loop)
     signals = [r for r in got if r["kind"] == "signal"]
     assert (
@@ -170,10 +175,86 @@ def test_signals_decisions_and_outcomes_keep_their_meaning(tmp_path):
 
 def test_status_reads_the_migrated_loop(fake, tmp_path):
     loop = legacy_loop(tmp_path)
-    slices("migrate", loop)
+    migrate(loop)
     fake.pr(1, state="MERGED", merge_commit="c" * 40)
     data = fake.status(str(loop))
     assert data["prs"][0]["slice"] == "S1-system-workflow-config"
-    assert data["signals_open"] == 3 and data["followups_open"] == 1
+    assert data["signals_open"] == 3 and data["followups_open"] == 2
     assert [b["slice"] for b in data["loop_blockers"]] == ["S12-runs-page"]
     assert validate(data, load_schema("status")) == []
+
+
+def untouched(loop):
+    return (
+        not (loop / "log.jsonl").exists()
+        and not (loop / "legacy").exists()
+        and (loop / "signals.md").exists()
+    )
+
+
+def test_a_slice_row_below_follow_ups_is_refused_with_its_line(tmp_path):
+    loop = legacy_loop(tmp_path)
+    (loop / "loop.md").write_text(LOOP + "| S32 | a late slice | coding | | | |\n")
+    done = migrate(loop)
+    line = len((LOOP + "x").splitlines())
+    assert done.returncode == 1 and f"loop.md:{line}" in done.stderr
+    assert "6 cells" in done.stderr and "fix loop.md" in done.stderr
+    assert untouched(loop)
+
+
+def test_a_follow_ups_row_that_holds_a_status_is_refused(tmp_path):
+    loop = legacy_loop(tmp_path)
+    (loop / "loop.md").write_text(LOOP + "| S33 | todo | | |\n")
+    done = migrate(loop)
+    assert done.returncode == 1 and "Status value" in done.stderr
+    assert untouched(loop)
+
+
+def test_a_follow_up_without_a_fixed_result_stays_open_and_keeps_its_text(tmp_path):
+    loop = legacy_loop(tmp_path)
+    migrate(loop)
+    got = records(loop)
+    (kept,) = [
+        r
+        for r in got
+        if r["kind"] == "followup" and r["finding"] == "field named - accepted"
+    ]
+    assert not [r for r in got if r["kind"] == "outcome" and r["closes"] == kept["id"]]
+    assert any(
+        r["kind"] == "event" and kept["id"] in r["text"] and "fix in S30" in r["text"]
+        for r in got
+    )
+
+
+def test_an_outcome_takes_the_slice_of_the_record_it_closes(tmp_path):
+    loop = legacy_loop(tmp_path)
+    migrate(loop)
+    got = records(loop)
+    by_id = {r["id"]: r for r in got}
+    for outcome in (r for r in got if r["kind"] == "outcome"):
+        assert outcome["slice"] == by_id[outcome["closes"]]["slice"]
+    assert [
+        r["slice"]
+        for r in got
+        if r["kind"] == "outcome" and by_id[r["closes"]]["kind"] == "followup"
+    ] == ["S12-runs-page", "S2-public-parse-routes"]
+
+
+def test_migrated_records_name_the_line_they_came_from(tmp_path):
+    loop = legacy_loop(tmp_path)
+    migrate(loop)
+    got = records(loop)
+    first = next(r for r in got if r["kind"] == "signal")
+    assert first["source"] == "signals.md:4"
+    decided = next(r for r in got if r["kind"] == "decided" and r["by"] == "user")
+    assert decided["source"] == "logbook.md:5"
+    followup = next(r for r in got if r["kind"] == "followup")
+    assert followup["source"].startswith("loop.md:")
+    assert all(check(r) == [] for r in got)
+
+
+def test_the_user_name_is_an_option_not_a_constant(tmp_path):
+    loop = legacy_loop(tmp_path)
+    assert slices("migrate", loop).returncode == 0
+    users = [r for r in records(loop) if r["kind"] == "decided" and r["by"] == "user"]
+    assert users == []

@@ -247,3 +247,10 @@ def test_the_default_status_output_is_the_table_the_user_reads(fake, tmp_path):
         "1",
     ]
     assert rows["S12-other-thing"][2:] == ["todo", "", "", "", "1", "0"]
+
+
+def test_an_outcome_that_closes_an_unknown_record_names_the_bad_id(tmp_path):
+    loop = make_loop(tmp_path)
+    done = slices("record", loop, "outcome", "closes=L9999", "result=used")
+    assert done.returncode == 1
+    assert "L9999" in done.stderr and "--slice is required" not in done.stderr

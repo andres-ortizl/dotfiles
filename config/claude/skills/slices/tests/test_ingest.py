@@ -221,3 +221,39 @@ def test_the_hook_files_a_brief_without_a_slice_under_plan(tmp_path):
     loop = make_loop(tmp_path / ".artifacts" / "repo" / "loops" / "epic")
     hook(tmp_path, "Map it. ~/.artifacts/repo/loops/epic", "Signals: [repo] x\n")
     assert records(loop)[0]["slice"] == "plan"
+
+
+def test_the_same_report_ingested_twice_writes_its_records_once(tmp_path):
+    loop = make_loop(tmp_path)
+    args = ("--slice", "S1", "--role", "reviewer")
+    ingest(loop, report(REVIEWER), *args)
+    again = ingest(loop, report(REVIEWER), *args)
+    assert again.returncode == 0, again.stderr
+    assert [r["kind"] for r in records(loop)] == ["verdict", "followup", "signal"]
+    assert "skipped 3" in again.stdout
+    ingest(loop, report({**REVIEWER, "round": 3}), *args)
+    assert [r["kind"] for r in records(loop)].count("verdict") == 2
+
+
+def test_a_wave_with_a_bad_second_slice_writes_nothing_and_a_rerun_is_clean(tmp_path):
+    loop = make_loop(tmp_path)
+    bad = json.loads(json.dumps(WAVE))
+    bad["slices"][1]["decisions"] = [
+        {"chosen": "", "over": "a", "why": "b", "revert": "c"}
+    ]
+    result = tmp_path / "wave.json"
+    result.write_text(json.dumps(bad))
+    assert slices("ingest", loop, "--wave", result).returncode == 1
+    assert not (loop / "log.jsonl").exists() or not records(loop)
+    result.write_text(json.dumps(WAVE))
+    assert slices("ingest", loop, "--wave", result).returncode == 0
+    count = len(records(loop))
+    assert slices("ingest", loop, "--wave", result).returncode == 0
+    assert len(records(loop)) == count
+
+
+def test_a_none_in_the_json_signals_is_not_a_signal(tmp_path):
+    loop = make_loop(tmp_path)
+    quiet = {**REVIEWER, "signals": ["none"], "findings": []}
+    ingest(loop, report(quiet), "--slice", "S1", "--role", "reviewer")
+    assert [r["kind"] for r in records(loop)] == ["verdict"]
