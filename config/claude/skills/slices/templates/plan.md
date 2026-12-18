@@ -18,6 +18,7 @@
 - **Touches:** <files or areas>
 - **Depends on:** <slice ids, or none>
 - **Packs:** <matched packs from slices and the repo profile, or none>
+- **Claims:** <each design claim the slice relies on, with its source: `file:symbol`, a test, or a probe's output. A claim about every reader, caller or copy lists them, with the grep that found them; one AC test per item.>
 - **Acceptance:**
   - AC1: `<command>` -> <expected result>
   - AC2: `<command>` -> <expected result>

@@ -53,7 +53,7 @@ Stop and ask only at these gates:
 2. Send `explorer` to map the code the epic touches. Put its map in `plan.md` under "Code map": key files by symbol, never by line number.
 3. Write `plan.md`: the goal, out of scope, locked decisions, and every slice with its goal, out-of-scope list, acceptance criteria (a command and its expected result), the files or areas it touches, the slices it depends on, and its packs.
    - Each acceptance criterion is the command that produces the result where it will run, against the real artifact, never against a constant from the code.
-   - Before approval, grep every symbol, file and test the plan names, and every claim that a mechanism is missing. Mark files the slice creates with `(new)`. A code-map line that states a rule cites the function or ADR that defines it.
+   - Before approval, every **Claims** line has a source. When a review proves a claim false, correct `plan.md` before the next brief: later slices copy the plan, not the review.
 4. Group the slices into waves: a wave holds slices with no dependency between them. In a wave of two or more, give every slice `isolation: worktree`, so each coder commits on its own branch; `slices-wave` refuses a wave that misses one.
 5. Send `reviewer` the plan, not a diff, with two questions per slice: does a much simpler change reach the same goal, and does the slice fix the root cause of a need users have? Change the plan for each finding with a concrete case, and show the user the findings you rejected and why.
 6. Rehearse the plan when it has three or more slices, or any acceptance criterion that runs a benchmark or an eval:
