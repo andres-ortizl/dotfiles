@@ -649,6 +649,8 @@ def record(
     at: Annotated[str | None, typer.Option("--at", help="YYYY-MM-DD, today by default")] = None,
 ) -> None:
     """Append one typed record to log.jsonl and print it; it refuses a record that does not fit schemas/log.json."""
+    if kind == "rehearsal":
+        raise CliError("a rehearsal record comes only from `slices rehearse <loop> <slice> --run`")
     rec = add_record(loop.expanduser(), kind, by, slice_id, at, coerce_fields(kind, fields or []))
     print(json.dumps(rec, ensure_ascii=False))
 
@@ -698,7 +700,7 @@ def decided_records(decisions: list[dict[str, Any]], by: str) -> list[Pending]:
     return [("decided", by, {key: d[key] for key in ("chosen", "over", "why", "revert")}) for d in decisions]
 
 
-def report_records(report: str, role: str, sha: str | None, round_number: int | None) -> list[Pending]:
+def report_records(report: str, role: str, sha: str | None, round_number: int | None, signals_only: bool = False) -> list[Pending]:
     blocks = FENCED_JSON.findall(report)
     if not blocks:
         return signal_records(signal_lines(report), role)
@@ -711,6 +713,8 @@ def report_records(report: str, role: str, sha: str | None, round_number: int | 
     errors = check_value(data, load_schema(role))
     if errors:
         raise CliError(f"the {role} report breaks schemas/{role}.json: " + "; ".join(errors[:5]))
+    if signals_only:
+        return signal_records(data["signals"], role)
     found: list[Pending] = []
     if role == "coder":
         found += decided_records(data["decisions"], "coder")
@@ -756,7 +760,7 @@ def ingest(
         plan = wave_records(json.loads(wave.expanduser().read_text()))
     elif report:
         text = sys.stdin.read() if report == "-" else Path(report).expanduser().read_text()
-        plan = [(slice_id or "plan", report_records(text, role if role in ("coder", "reviewer") else "explorer", sha, round_number))]
+        plan = [(slice_id or "plan", report_records(text, role if role in ("coder", "reviewer") else "explorer", sha, round_number, signals_only))]
     else:
         raise CliError("pass a report file (or -) or --wave")
     if signals_only:
@@ -806,10 +810,11 @@ def section_rows(lines: list[str], heading: str, shift: int = 0) -> tuple[int, i
 class Migration:
     """Builds the records of one loop in memory, so a loop that breaks halfway leaves its files as they were."""
 
-    def __init__(self, ids: dict[str, str], user: str):
+    def __init__(self, ids: dict[str, str], user: str | None):
         self.ids = ids
-        self.user = re.compile(rf"^(?:{re.escape(user)}):\s*(.*)$", re.S)
-        self.user_word = re.compile(rf"{re.escape(user)}|user", re.I)
+        names = "|".join(re.escape(n) for n in ("user", user) if n)
+        self.user = re.compile(rf"^(?:{names}):\s*(.*)$", re.S | re.I)
+        self.user_word = re.compile(names, re.I)
         self.records: list[dict[str, Any]] = []
         self.date = ""
 
@@ -897,7 +902,7 @@ def followup_result(outcome: str) -> tuple[str, str] | None:
 )
 def migrate(
     loop: Annotated[Path, typer.Argument(help="A loop folder with loop.md, logbook.md and signals.md")],
-    user: Annotated[str, typer.Option("--user", help="The name that marks the user's own lines in logbook.md, such as `Name: text`")] = "user",
+    user: Annotated[str | None, typer.Option("--user", help="Also mark logbook.md lines `decided (NAME)` and `NAME: text` as the user's; the word `user` always marks them")] = None,
 ) -> None:
     """Turn an open loop of free-text files into slugged slice ids, a slice-only loop.md and log.jsonl.
 
@@ -1008,6 +1013,8 @@ IMMUTABLE = re.compile(r"^[\s>*-]*immutable_paths:\s*(.+?)\s*$", re.M)
 AC_LINE = re.compile(r"^\s*[-*]\s+(AC\d+):\s+`(.+?)`\s*->\s*(.*)$")
 AC_ANY = re.compile(r"^\s*[-*]?\s*\**(AC\d+)\**:")
 COULD_NOT_RUN = re.compile(r"can't open file|No such file")
+MISSING_PATH = re.compile(r"can't open file '([^']+)'|(\S+): No such file or directory|No such file or directory: '([^']+)'")
+NEW_FILE = re.compile(r"`([^`]+)`\s*\(new\)")
 REVISION_ARG = re.compile(r"^(HEAD|origin/\S+|\S*~\d*|[0-9a-f]{7,40})$")
 OUTPUT_CAP = 20000
 
@@ -1019,6 +1026,13 @@ def slice_block(loop: Path, slice_id: str) -> list[str]:
         raise CliError(f"no heading for {slice_id} in plan.md")
     end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith(("## ", "### "))), len(lines))
     return lines[start:end]
+
+
+def only_missing_new_files(text: str, block: list[str]) -> bool:
+    """True when every file the output says is missing is one the slice's plan lists as `(new)`."""
+    new = [n.removeprefix("./") for n in NEW_FILE.findall("\n".join(block))]
+    missing = [next(g for g in m.groups() if g).removeprefix("./") for m in MISSING_PATH.finditer(text)]
+    return bool(missing) and all(any(p == n or p.endswith("/" + n) for n in new) for p in missing)
 
 
 def immutable_paths(loop: Path) -> list[str]:
@@ -1079,7 +1093,8 @@ def rehearse(
 
     It refuses an AC line that does not parse, a `git grep` with a range (A..B), a `cd -`, and a grep that
     expects no matches over a path in immutable_paths (plan.md or the repo profile). Without --run nothing is
-    recorded. With --run it refuses to record when a command exits 126 or 127 or its output says it found no file.
+    recorded. With --run it refuses to record when a command exits 126 or 127 or its output says it found no
+    file, unless every missing file is one the slice's plan lists as `(new)`.
     """
     root = loop.expanduser()
     full = resolve_slice(root, slice_id)
@@ -1109,7 +1124,7 @@ def rehearse(
             text, _ = proc.communicate()
             exits[ac] = None
         missing = COULD_NOT_RUN.search(text)
-        if exits[ac] in (126, 127) or missing:
+        if (exits[ac] in (126, 127) or missing) and not only_missing_new_files(text, block):
             broken.append(f"{ac}: {command!r} could not run: " + (missing[0] if missing else f"exit {exits[ac]}"))
         out.append(f"$ {command}\nexit: {'timeout' if exits[ac] is None else exits[ac]}\n{text[:OUTPUT_CAP]}")
     evidence = f"evidence/rehearsal/{full}.txt"
@@ -1117,7 +1132,7 @@ def rehearse(
     (root / evidence).write_text("\n".join(out))
     if broken:
         raise CliError(f"{full} not rehearsed; fix the plan, then rerun (output in {evidence}):\n" + "\n".join(broken))
-    rec = add_record(root, "rehearsal", "main", full, None, {"commands": len(commands), "ran": True, "evidence": evidence, "exits": exits})
+    rec = add_record(root, "rehearsal", "main", full, None, {"commands": len(commands), "evidence": evidence, "exits": exits})
     print(f"{full}: {len(commands)} commands ran, {evidence} ({rec['id']})")
 
 
@@ -1136,7 +1151,7 @@ def describe(r: dict[str, Any]) -> str:
     if kind == "outcome":
         return f"closes {r['closes']}: {r['result']}" + "".join(f" {r[key]}" for key in ("ref", "why") if r.get(key))
     if kind == "rehearsal":
-        return f"{r['commands']} commands, " + (f"ran, {r.get('evidence', '')}" if r["ran"] else "linted only")
+        return f"{r['commands']} commands ran, {r['evidence']}"
     return r["text"] + (f" ({r['evidence']})" if r.get("evidence") else "")
 
 

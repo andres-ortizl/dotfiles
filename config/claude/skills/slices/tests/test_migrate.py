@@ -258,3 +258,19 @@ def test_the_user_name_is_an_option_not_a_constant(tmp_path):
     assert slices("migrate", loop).returncode == 0
     users = [r for r in records(loop) if r["kind"] == "decided" and r["by"] == "user"]
     assert users == []
+
+
+def test_without_a_user_name_the_word_user_marks_the_users_decisions(tmp_path):
+    loop = legacy_loop(tmp_path)
+    logbook = loop / "logbook.md"
+    logbook.write_text(
+        logbook.read_text()
+        + "- 2026-12-05 decided (user): option C\n- user: pages OUT\n"
+    )
+    assert slices("migrate", loop).returncode == 0
+    users = [
+        r["chosen"]
+        for r in records(loop)
+        if r["kind"] == "decided" and r["by"] == "user"
+    ]
+    assert users == ["option C", "pages OUT"]

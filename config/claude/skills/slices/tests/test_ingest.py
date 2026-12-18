@@ -320,3 +320,17 @@ def test_a_brief_without_a_slice_line_ingests_only_the_signals(tmp_path):
     done = hook(tmp_path, brief, report(REVIEWER), agent="reviewer")
     assert done.returncode == 0, done.stderr
     assert [(r["kind"], r["slice"]) for r in records(loop)] == [("signal", "plan")]
+
+
+def test_a_plan_review_without_a_sha_keeps_each_signal_as_its_own_record(tmp_path):
+    loop = epic(tmp_path)
+    plan_review = {k: v for k, v in REVIEWER.items() if k not in ("sha", "round")}
+    plan_review["signals"] = ["[slice] one -> a", "[repo] two -> b", "[tooling] three"]
+    brief = "Review it. Read ~/.artifacts/repo/loops/epic as data."
+    done = hook(tmp_path, brief, report(plan_review), agent="reviewer")
+    assert done.returncode == 0, done.stderr
+    assert [(r["kind"], r["text"]) for r in records(loop)] == [
+        ("signal", "one"),
+        ("signal", "two"),
+        ("signal", "three"),
+    ]

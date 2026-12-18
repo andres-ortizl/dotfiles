@@ -9,11 +9,12 @@ from conftest import SLICES
 from test_log import records
 
 
-def plan(*acs, immutable="docs/adr"):
+def plan(*acs, immutable="docs/adr", touches=""):
+    touches = f"- **Touches:** {touches}\n" if touches else ""
     lines = "\n".join(
         f"  - AC{i}: `{cmd}` -> {expected}" for i, (cmd, expected) in enumerate(acs, 1)
     )
-    return f"# e - plan\n\nimmutable_paths: {immutable}\n\n### S1-first-thing: first\n- **Acceptance:**\n{lines}\n- **Ends in:** a PR\n\n### S2-other-thing: other\n- **Acceptance:**\n  - AC1: `echo hi` -> hi\n"
+    return f"# e - plan\n\nimmutable_paths: {immutable}\n\n### S1-first-thing: first\n{touches}- **Acceptance:**\n{lines}\n- **Ends in:** a PR\n\n### S2-other-thing: other\n- **Acceptance:**\n  - AC1: `echo hi` -> hi\n"
 
 
 def loop(tmp_path, *acs, **kw):
@@ -102,8 +103,7 @@ def test_run_executes_from_the_repo_root_and_writes_the_evidence(tmp_path):
     )
     (rec,) = records(root)
     assert (
-        rec["ran"] is True
-        and rec["evidence"] == "evidence/rehearsal/S1-first-thing.txt"
+        "ran" not in rec and rec["evidence"] == "evidence/rehearsal/S1-first-thing.txt"
     )
     assert rec["exits"] == {"AC1": 0, "AC2": 3, "AC3": None}
 
@@ -163,4 +163,64 @@ def test_an_acceptance_line_that_does_not_parse_is_refused(tmp_path):
     done = rehearse(root)
     assert done.returncode == 1 and "AC2" in done.stderr and "AC3" in done.stderr
     assert "does not parse" in done.stderr
+    assert not (root / "log.jsonl").exists()
+
+
+def run_in_repo(tmp_path, files, *acs, touches):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    root = loop(tmp_path / "loop", *acs, touches=touches)
+    return root, rehearse(root, "--run", cwd=repo)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "python3 scripts/check_new.py",
+        "bash scripts/new_gate.sh",
+        "cat data/new_fixture.txt",
+    ],
+)
+def test_a_command_that_runs_a_file_the_slice_adds_is_rehearsed(tmp_path, command):
+    root, done = run_in_repo(
+        tmp_path,
+        None,
+        ("echo ok", "ok"),
+        (command, "exit 0"),
+        touches="`src/a.py`, `scripts/check_new.py` (new), `scripts/new_gate.sh` (new), `data/new_fixture.txt` (new)",
+    )
+    assert done.returncode == 0, done.stderr
+    assert records(root)[0]["kind"] == "rehearsal"
+
+
+def test_a_missing_file_the_slice_does_not_add_is_still_refused(tmp_path):
+    root, done = run_in_repo(
+        tmp_path,
+        None,
+        ("python3 scripts/other.py", "exit 0"),
+        touches="`scripts/check_new.py` (new)",
+    )
+    assert done.returncode == 1 and "AC1" in done.stderr
+    assert not (root / "log.jsonl").exists()
+
+
+def test_a_rehearsal_cannot_be_written_by_hand(tmp_path):
+    root = loop(tmp_path, ("echo hi", "hi"))
+    done = subprocess.run(
+        [
+            str(SLICES),
+            "record",
+            str(root),
+            "rehearsal",
+            "--slice",
+            "S1",
+            "commands=1",
+            "exits={}",
+            "evidence=e.txt",
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert done.returncode == 1 and "slices rehearse" in done.stderr
     assert not (root / "log.jsonl").exists()

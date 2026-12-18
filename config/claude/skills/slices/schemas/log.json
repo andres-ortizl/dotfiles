@@ -163,25 +163,22 @@
     "rehearsal": {
       "properties": {
         "commands": {
-          "description": "Acceptance commands linted.",
+          "description": "Acceptance commands run.",
           "type": "integer"
         },
         "evidence": {
-          "description": "evidence/rehearsal/<slice>.txt, when they ran.",
+          "description": "evidence/rehearsal/<slice>.txt.",
           "type": "string"
         },
         "exits": {
           "description": "Exit code of each acceptance command by AC id; null when it timed out.",
           "type": "object"
-        },
-        "ran": {
-          "description": "True when --run executed them.",
-          "type": "boolean"
         }
       },
       "required": [
         "commands",
-        "ran"
+        "evidence",
+        "exits"
       ]
     },
     "signal": {
