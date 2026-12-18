@@ -902,7 +902,7 @@ def followup_result(outcome: str) -> tuple[str, str] | None:
 )
 def migrate(
     loop: Annotated[Path, typer.Argument(help="A loop folder with loop.md, logbook.md and signals.md")],
-    user: Annotated[str | None, typer.Option("--user", help="Also mark logbook.md lines `decided (NAME)` and `NAME: text` as the user's; the word `user` always marks them")] = None,
+    user: Annotated[str, typer.Option("--user", help="The name logbook.md gives the user, as in `decided (NAME)` or `NAME: text`; the word `user` also marks the user's lines")],
 ) -> None:
     """Turn an open loop of free-text files into slugged slice ids, a slice-only loop.md and log.jsonl.
 
@@ -1013,6 +1013,7 @@ IMMUTABLE = re.compile(r"^[\s>*-]*immutable_paths:\s*(.+?)\s*$", re.M)
 AC_LINE = re.compile(r"^\s*[-*]\s+(AC\d+):\s+`(.+?)`\s*->\s*(.*)$")
 AC_ANY = re.compile(r"^\s*[-*]?\s*\**(AC\d+)\**:")
 COULD_NOT_RUN = re.compile(r"can't open file|No such file")
+COMMAND_NOT_FOUND = re.compile(r"command not found|: not found$", re.M)
 MISSING_PATH = re.compile(r"can't open file '([^']+)'|(\S+): No such file or directory|No such file or directory: '([^']+)'")
 NEW_FILE = re.compile(r"`([^`]+)`\s*\(new\)")
 REVISION_ARG = re.compile(r"^(HEAD|origin/\S+|\S*~\d*|[0-9a-f]{7,40})$")
@@ -1124,14 +1125,20 @@ def rehearse(
             text, _ = proc.communicate()
             exits[ac] = None
         missing = COULD_NOT_RUN.search(text)
-        if (exits[ac] in (126, 127) or missing) and not only_missing_new_files(text, block):
-            broken.append(f"{ac}: {command!r} could not run: " + (missing[0] if missing else f"exit {exits[ac]}"))
+        no_program = COMMAND_NOT_FOUND.search(text)
+        if no_program or ((exits[ac] in (126, 127) or missing) and not only_missing_new_files(text, block)):
+            found = no_program or missing
+            reason = f"exit {exits[ac]}" + (f" ({found[0]})" if found else "")
+            broken.append(f"{ac}: {command!r} could not run: {reason}")
         out.append(f"$ {command}\nexit: {'timeout' if exits[ac] is None else exits[ac]}\n{text[:OUTPUT_CAP]}")
     evidence = f"evidence/rehearsal/{full}.txt"
     (root / evidence).parent.mkdir(parents=True, exist_ok=True)
     (root / evidence).write_text("\n".join(out))
     if broken:
-        raise CliError(f"{full} not rehearsed; fix the plan, then rerun (output in {evidence}):\n" + "\n".join(broken))
+        raise CliError(
+            f"{full} not rehearsed; fix the plan, then rerun (output in {evidence}). A file the slice adds is listed in Touches as `path` (new):\n"
+            + "\n".join(broken)
+        )
     rec = add_record(root, "rehearsal", "main", full, None, {"commands": len(commands), "evidence": evidence, "exits": exits})
     print(f"{full}: {len(commands)} commands ran, {evidence} ({rec['id']})")
 

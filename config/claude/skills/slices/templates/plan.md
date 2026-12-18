@@ -17,7 +17,7 @@
 ### S1-<slug>: <name>
 - **Goal:** <one sentence, user-visible or behavioural>
 - **Out of scope:** <list>
-- **Touches:** <files or areas>
+- **Touches:** <files or areas; mark each file the slice adds as `path` (new)>
 - **Depends on:** <slice ids, or none>
 - **Packs:** <matched packs from slices and the repo profile, or none>
 - **Claims:** <each design claim the slice relies on, with its source: `file:symbol`, a test, or a probe's output. A claim about every reader, caller or copy lists them, with the grep that found them; one AC test per item.>

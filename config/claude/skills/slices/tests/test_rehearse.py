@@ -205,6 +205,17 @@ def test_a_missing_file_the_slice_does_not_add_is_still_refused(tmp_path):
     assert not (root / "log.jsonl").exists()
 
 
+def test_a_missing_program_is_refused_even_beside_a_new_file(tmp_path):
+    root, done = run_in_repo(
+        tmp_path,
+        None,
+        ("cat data/new.txt; nosuchtool-xyz", "exit 0"),
+        touches="`data/new.txt` (new)",
+    )
+    assert done.returncode == 1 and "AC1" in done.stderr
+    assert not (root / "log.jsonl").exists()
+
+
 def test_a_rehearsal_cannot_be_written_by_hand(tmp_path):
     root = loop(tmp_path, ("echo hi", "hi"))
     done = subprocess.run(
