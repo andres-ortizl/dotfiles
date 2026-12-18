@@ -200,7 +200,11 @@ def hook(tmp_path, prompt, text, agent="explorer"):
         input=json.dumps(event),
         capture_output=True,
         text=True,
-        env={**os.environ, "HOME": str(tmp_path)},
+        env={
+            **os.environ,
+            "HOME": str(tmp_path),
+            "SLICES_LOOP_ROOT": str(tmp_path / ".artifacts"),
+        },
     )
 
 
@@ -257,3 +261,62 @@ def test_a_none_in_the_json_signals_is_not_a_signal(tmp_path):
     quiet = {**REVIEWER, "signals": ["none"], "findings": []}
     ingest(loop, report(quiet), "--slice", "S1", "--role", "reviewer")
     assert [r["kind"] for r in records(loop)] == ["verdict"]
+
+
+BRIEF = 'Slice S12 of epic "epic"\nLoop folder: ~/.artifacts/repo/loops/epic\n'
+
+
+def epic(tmp_path):
+    return make_loop(tmp_path / ".artifacts" / "repo" / "loops" / "epic")
+
+
+def test_the_hook_appends_to_signals_md_in_a_loop_not_yet_migrated(tmp_path):
+    loop = epic(tmp_path)
+    (loop / "signals.md").write_text("# epic - signals\n")
+    text = "Signals: [repo] kept as before -> fix\n- [tooling] second\n"
+    done = hook(tmp_path, BRIEF, text)
+    assert done.returncode == 0, done.stderr
+    lines = (loop / "signals.md").read_text().splitlines()[1:]
+    assert [line.split("] ", 1)[1] for line in lines] == [
+        "[repo] kept as before -> fix",
+        "[tooling] second",
+    ]
+    assert all(line.startswith("- 20") and "[explorer]" in line for line in lines)
+    assert not (loop / "log.jsonl").exists()
+
+
+def test_a_refused_report_still_saves_its_signals_and_exits_2(tmp_path):
+    loop = epic(tmp_path)
+    no_sha = {k: v for k, v in REVIEWER.items() if k not in ("sha", "round")}
+    text = report(no_sha, "Signals: [slice] plan slice S2 too big -> split it\n")
+    done = hook(tmp_path, BRIEF, text, agent="reviewer")
+    assert done.returncode == 2
+    assert "`sha` and `round`" in done.stderr and "saved" in done.stderr
+    (rec,) = records(loop)
+    assert (rec["kind"], rec["text"], rec["scope"]) == (
+        "signal",
+        "plan slice S2 too big",
+        "slice",
+    )
+
+
+def test_an_explorer_report_with_a_json_block_keeps_its_signals(tmp_path):
+    loop = epic(tmp_path)
+    text = report({"anything": 1}, "Signals: [repo] still here\n")
+    done = hook(tmp_path, BRIEF, text, agent="general-purpose")
+    assert done.returncode == 2 and "no JSON schema" in done.stderr
+    assert [r["text"] for r in records(loop)] == ["still here"]
+
+
+def test_a_report_with_nothing_to_save_says_so_and_exits_2(tmp_path):
+    epic(tmp_path)
+    done = hook(tmp_path, BRIEF, report({"anything": 1}), agent="general-purpose")
+    assert done.returncode == 2 and "no Signals: lines" in done.stderr
+
+
+def test_a_brief_without_a_slice_line_ingests_only_the_signals(tmp_path):
+    loop = epic(tmp_path)
+    brief = "Review it. Read ~/.artifacts/repo/loops/epic as data."
+    done = hook(tmp_path, brief, report(REVIEWER), agent="reviewer")
+    assert done.returncode == 0, done.stderr
+    assert [(r["kind"], r["slice"]) for r in records(loop)] == [("signal", "plan")]

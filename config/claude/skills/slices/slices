@@ -748,6 +748,7 @@ def ingest(
     sha: Annotated[str | None, typer.Option("--sha", help="Reviewed commit, when the report has none")] = None,
     round_number: Annotated[int | None, typer.Option("--round", help="Review round, when the report has none")] = None,
     wave: Annotated[Path | None, typer.Option("--wave", help="A slices-wave result file")] = None,
+    signals_only: Annotated[bool, typer.Option("--signals-only", help="Write only the signals; no verdict, decisions or follow-ups")] = False,
 ) -> None:
     """Write the records of an agent report (its json block, else its Signals: lines) or of a wave result."""
     root = loop.expanduser()
@@ -758,6 +759,8 @@ def ingest(
         plan = [(slice_id or "plan", report_records(text, role if role in ("coder", "reviewer") else "explorer", sha, round_number))]
     else:
         raise CliError("pass a report file (or -) or --wave")
+    if signals_only:
+        plan = [(token, [item for item in items if item[0] == "signal"]) for token, items in plan]
     for token, _ in plan:
         resolve_slice(root, token)
     written, skipped = append_records(root, [(kind, by, token, None, fields) for token, items in plan for kind, by, fields in items], skip_duplicates=True)
