@@ -1,4 +1,7 @@
+import re
+import shlex
 import subprocess
+from pathlib import Path
 
 from conftest import SLICES
 
@@ -27,11 +30,11 @@ def row(path, *args):
 def test_exact_key_updates_only_its_row(tmp_path):
     loop = tmp_path / "loop.md"
     loop.write_text(LOOP)
-    done = row(loop, "epic - loop", "S1", "Status", "done | merged")
+    done = row(loop, "epic - loop", "S1", "Goal", "done | merged")
     assert done.returncode == 0, done.stderr
-    assert done.stdout.strip() == "| S1 | one | done \\| merged |"
+    assert done.stdout.strip() == "| S1 | done \\| merged | todo |"
     text = loop.read_text().split("\n")
-    assert "| S1 | one | done \\| merged |" in text
+    assert "| S1 | done \\| merged | todo |" in text
     assert "| S10 | ten | todo |" in text and "| added S1 | extra | todo |" in text
     assert "| S1 | elsewhere | todo |" in text
 
@@ -55,3 +58,45 @@ def test_unknown_key_section_and_column_exit_1(tmp_path):
         done = row(loop, *args)
         assert done.returncode == 1 and "Traceback" not in done.stderr
     assert loop.read_text() == LOOP
+
+
+SLUGGED = """# epic - loop
+
+## Slices
+
+| Slice | Status |
+|---|---|
+| S1-first-thing | todo |
+| S12-other-thing | todo |
+"""
+
+
+def test_a_bare_slice_prefix_matches_one_slugged_row_exactly(tmp_path):
+    loop = tmp_path / "loop.md"
+    loop.write_text(SLUGGED)
+    done = row(loop, "Slices", "S1", "Status", "coding")
+    assert done.returncode == 0, done.stderr
+    text = loop.read_text()
+    assert (
+        "| S1-first-thing | coding |" in text and "| S12-other-thing | todo |" in text
+    )
+
+
+def test_a_status_outside_the_enum_is_refused(tmp_path):
+    loop = tmp_path / "loop.md"
+    loop.write_text(SLUGGED)
+    done = row(loop, "Slices", "S1", "Status", "doing")
+    assert done.returncode == 1 and "folded" in done.stderr
+    assert loop.read_text() == SLUGGED
+    assert row(loop, "Slices", "S1", "Status", "folded").returncode == 0
+
+
+def test_the_documented_example_runs_on_the_template(tmp_path):
+    template = (Path(SLICES).parent / "templates" / "loop.md").read_text()
+    loop = tmp_path / "loop.md"
+    loop.write_text(template)
+    example = re.search(r"Example: slices row (.*)", row(loop, "--help").stdout)
+    assert example, "the help carries no example"
+    args = shlex.split(example[1])
+    done = row(tmp_path / args[0], *args[1:])
+    assert done.returncode == 0, done.stderr

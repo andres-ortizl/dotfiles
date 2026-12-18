@@ -33,6 +33,7 @@ BOT_THRESHOLD = 4
 COMPARE_FILE_CAP = 300
 PR_URL = re.compile(r"github\.com/([^/\s]+)/([^/\s]+)/pull/(\d+)")
 PR_SHORT = re.compile(r"^([^/#\s]+/[^/#\s]+)#(\d+)$")
+STATUSES = ("todo", "coding", "review", "pr", "bot-review", "ready", "done", "merged", "blocked", "stopped", "folded")
 OUTCOME_TAG = re.compile(r"\[(used|dup|dropped)")
 
 app = typer.Typer(
@@ -491,12 +492,17 @@ def status(
         raise typer.Exit(EXIT_NOT_READY)
 
 
+def slice_prefix(slice_id: str) -> str:
+    """S1 for S1-first-thing: a bare prefix matches exactly, so S1 never matches S12."""
+    return slice_id.split("-", 1)[0]
+
+
 def cells(line: str) -> list[str]:
     return [cell.strip() for cell in line.strip().strip("|").split("|")]
 
 
 @app.command(
-    epilog='Example: slices row loop.md "Slices" S1 Status "done (merged 2026-11-11)"',
+    epilog='Example: slices row loop.md "Slices" S1 Status coding',
 )
 def row(
     file: Annotated[Path, typer.Argument(help="The loop file")],
@@ -505,7 +511,11 @@ def row(
     column: Annotated[str, typer.Argument(help="Column name")],
     value: Annotated[str, typer.Argument(help="New cell value")],
 ) -> None:
-    """Set one cell of one row in a markdown table, found by section heading and exact first cell."""
+    """Set one cell of one row in a markdown table, found by section heading and its first cell.
+
+    The key is the whole first cell, or the part of a slugged id before its first hyphen (S1 for S1-first-thing).
+    A Status value must be one of: """ + ", ".join(STATUSES) + """.
+    """
     if not file.is_file():
         raise CliError(f"no file {file}")
     lines = file.read_text().split("\n")
@@ -524,8 +534,12 @@ def row(
             break
         if cells(lines[i])[0] == key:
             matches.append(i)
+    if not matches:
+        matches = [i for i in range(header + 2, len(lines)) if lines[i].startswith("|") and slice_prefix(cells(lines[i])[0]) == key and "-" in cells(lines[i])[0]]
     if len(matches) != 1:
         raise CliError(f"expected one row '{key}' in section '{section}', found {len(matches)}")
+    if column == "Status" and value not in STATUSES:
+        raise CliError(f"status '{value}' is not one of: {', '.join(STATUSES)}")
     updated = cells(lines[matches[0]])
     updated[names.index(column)] = value.replace("|", "\\|")
     lines[matches[0]] = "| " + " | ".join(updated) + " |"
