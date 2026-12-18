@@ -210,11 +210,79 @@
         "integer",
         "null"
       ]
+    },
+    "slices": {
+      "description": "One entry per row of loop.md's Slices table; empty for a PR reference.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "followups_open": {
+            "type": "integer"
+          },
+          "goal": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "prs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "signals_open": {
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          },
+          "verdict": {
+            "additionalProperties": false,
+            "description": "The slice's last verdict record; null when it has none.",
+            "properties": {
+              "round": {
+                "type": "integer"
+              },
+              "sha": {
+                "type": "string"
+              },
+              "verdict": {
+                "enum": [
+                  "ship",
+                  "fix"
+                ]
+              }
+            },
+            "required": [
+              "verdict",
+              "sha",
+              "round"
+            ],
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "goal",
+          "status",
+          "verdict",
+          "prs",
+          "followups_open",
+          "signals_open"
+        ],
+        "type": "object"
+      },
+      "type": "array"
     }
   },
   "required": [
     "schema",
     "prs",
+    "slices",
     "loop_blockers",
     "signals_open"
   ],

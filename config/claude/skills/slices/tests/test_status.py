@@ -71,6 +71,7 @@ def test_json_keys(fake):
     assert set(data) == {
         "schema",
         "prs",
+        "slices",
         "loop_blockers",
         "signals_open",
         "followups_open",

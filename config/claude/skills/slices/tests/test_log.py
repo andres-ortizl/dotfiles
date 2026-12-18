@@ -254,3 +254,34 @@ def test_an_outcome_that_closes_an_unknown_record_names_the_bad_id(tmp_path):
     done = slices("record", loop, "outcome", "closes=L9999", "result=used")
     assert done.returncode == 1
     assert "L9999" in done.stderr and "--slice is required" not in done.stderr
+
+
+def test_status_json_carries_the_slice_table(fake, tmp_path):
+    loop = make_loop(tmp_path)
+    fake.pr(1)
+    record(loop, "signal", "--slice", "S1", "text=a", "scope=repo")
+    record(loop, "followup", "--slice", "S1", "finding=f", "location=x.py")
+    record(
+        loop,
+        "verdict",
+        "--slice",
+        "S1",
+        "verdict=ship",
+        "sha=abc1234def",
+        "round=2",
+        'findings={"P0":0,"P1":0,"P2":1}',
+        "acs_pass=true",
+    )
+    data = fake.status(str(loop))
+    first, second = data["slices"]
+    assert first == {
+        "id": "S1-first-thing",
+        "goal": "the first thing works",
+        "status": "pr",
+        "verdict": {"verdict": "ship", "sha": "abc1234def", "round": 2},
+        "prs": ["https://github.com/o/r/pull/1"],
+        "followups_open": 1,
+        "signals_open": 1,
+    }
+    assert second["verdict"] is None and second["prs"] == []
+    assert validate(data, load_schema("status")) == []

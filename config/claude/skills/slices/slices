@@ -1190,30 +1190,48 @@ def plain_line(s: PrStatus) -> str:
     )
 
 
-def loop_table(loop: Path, rows: list[dict[str, str]], statuses: list[PrStatus]) -> tuple[list[str], list[list[str]]]:
-    """One line per slice: what the user reads to learn where the loop stands."""
+def slice_summaries(loop: Path, rows: list[dict[str, str]], statuses: list[PrStatus]) -> list[dict[str, Any]]:
+    """One entry per slice row: the facts both the status table and `--json` carry."""
     names = plan_slices(loop.parent)
     records = read_log(loop.parent)
     open_by = {kind: [r["slice"] for r in open_records(records, kind)] for kind in ("followup", "signal")}
-    table = []
+    summaries = []
     for row in rows:
         slice_id = row["Slice"]
         verdicts = [r for r in records if r["kind"] == "verdict" and r["slice"] == slice_id]
-        last = f"{verdicts[-1]['verdict']} {verdicts[-1]['sha'][:8]} r{verdicts[-1]['round']}" if verdicts else ""
-        mine = [s for s in statuses if s.slice == slice_id]
+        summaries.append(
+            {
+                "id": slice_id,
+                "goal": names.get(slice_id) or row.get("Goal", ""),
+                "status": row.get("Status", ""),
+                "verdict": {key: verdicts[-1][key] for key in ("verdict", "sha", "round")} if verdicts else None,
+                "prs": [s.url for s in statuses if s.slice == slice_id],
+                "followups_open": open_by["followup"].count(slice_id),
+                "signals_open": open_by["signal"].count(slice_id),
+            }
+        )
+    return summaries
+
+
+def loop_table(summaries: list[dict[str, Any]], rows: list[dict[str, str]], statuses: list[PrStatus]) -> tuple[list[str], list[list[str]]]:
+    """One line per slice: what the user reads to learn where the loop stands."""
+    table = []
+    for summary, row in zip(summaries, rows, strict=True):
+        last = summary["verdict"]
+        mine = [s for s in statuses if s.slice == summary["id"]]
         ready = " ".join(
             "yes" if s.ready else ("no: " + ",".join(sorted(k.value for k in s.kinds()))) if s.state == "open" else s.state for s in mine
         )
         table.append(
             [
-                slice_id,
-                names.get(slice_id) or row.get("Goal", ""),
-                row.get("Status", ""),
-                last,
-                " ".join(s.url for s in mine) or row.get("PR", ""),
+                summary["id"],
+                summary["goal"],
+                summary["status"],
+                f"{last['verdict']} {last['sha'][:8]} r{last['round']}" if last else "",
+                " ".join(summary["prs"]) or row.get("PR", ""),
                 ready,
-                str(open_by["followup"].count(slice_id)),
-                str(open_by["signal"].count(slice_id)),
+                str(summary["followups_open"]),
+                str(summary["signals_open"]),
             ]
         )
     return ["Slice", "Goal", "Status", "Verdict", "PR", "Ready", "Follow-ups", "Signals"], table
@@ -1301,11 +1319,12 @@ def status(
     rows = slice_rows(loop)
     assign_slices(statuses, rows)
     loop_blockers = revision_blockers(loop) + pr_missing_blockers(rows)
+    summaries = slice_summaries(loop, rows, statuses) if loop else []
     if as_json:
-        payload = {"schema": SCHEMA, "prs": [s.to_json() for s in statuses], "loop_blockers": [b.to_json() for b in loop_blockers], "signals_open": signals_open, "followups_open": followups_open}
+        payload = {"schema": SCHEMA, "prs": [s.to_json() for s in statuses], "slices": summaries, "loop_blockers": [b.to_json() for b in loop_blockers], "signals_open": signals_open, "followups_open": followups_open}
         print(json.dumps(payload, indent=2))
     else:
-        render(statuses, signals_open, loop_blockers, loop_table(loop, rows, statuses) if rows else None, followups_open)
+        render(statuses, signals_open, loop_blockers, loop_table(summaries, rows, statuses) if rows else None, followups_open)
     if check and (loop_blockers or any(s.state == "open" and not s.ready for s in statuses)):
         raise typer.Exit(EXIT_NOT_READY)
 

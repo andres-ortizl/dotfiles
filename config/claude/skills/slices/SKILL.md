@@ -68,7 +68,7 @@ Stop and ask only at these gates:
 1. Read `loop.md`, then run [`slices status`](slices) `<loop dir> --json` (the `slices` script; tests: `uv run --no-project --with pytest pytest <this folder>/tests`). The output shape, every blocker kind and `loop_blockers` are in [`schemas/status.json`](schemas/status.json). `--check` exits 3 when an open PR is not ready or the loop has a blocker, and `--wait` polls until no PR has `ci_pending`, `bot_missing` or `mergeable_unknown`. Never answer from memory, and never rebuild this with ad-hoc `gh` calls.
    - CI is green only when every expected check has completed and passed on the head SHA. A pending, queued or missing check is not green. The same bar applies before a slice is marked `ready` or `done`. After a push or a rerun, wait until the expected checks appear before reading their state.
 2. Update `loop.md` with what changed.
-3. Run `slices status <loop dir>` without `--json` and paste its table: slice | goal | status | last verdict | PR link | readiness or blockers | open follow-ups and signals. Then the decisions recorded since the last status (`slices log <loop dir> --kind decided --since <date>`), and the next step.
+3. Paste the slice table from the same JSON (`slices`: id, goal, status, last verdict, PRs, open follow-ups and signals) with each PR's readiness or blockers; `slices status <loop dir>` without `--json` prints the same table, but fetches every PR again. Then the decisions recorded since the last status (`slices log <loop dir> --kind decided --since <date>`), and the next step.
 
 ## run `<wave>`
 
