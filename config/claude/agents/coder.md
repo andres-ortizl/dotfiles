@@ -34,7 +34,7 @@ Validate:
 Report:
 - Commit your work before you report (a WIP commit is fine) and name the SHA, so the review reads a frozen commit. Stage files by name, never with a broad `git add -A` or `git add .`.
 - Each acceptance criterion: the command, its output, pass or fail.
-- Red run: for each new test, the command and its failing output from before the code. A trivial change with no test says why.
+- Red run: for each new test, its failing output on the parent or on an earlier commit of this slice. A test that pins behaviour the slice keeps goes under `Characterization:` instead: the mutant you applied to HEAD and the test's failing output with it. A trivial change with no test says why.
 - The files changed and the validation commands with their results.
 - Anything left undone.
 

@@ -36,6 +36,16 @@ const CODER_SCHEMA = {
         required: ['test', 'command', 'output'],
       },
     },
+    characterization: {
+      type: 'array',
+      description: 'New tests that pin behaviour the slice keeps: the mutant applied to HEAD and the failing output with it.',
+      items: {
+        type: 'object',
+        properties: { test: { type: 'string' }, mutant: { type: 'string' }, output: { type: 'string' } },
+        required: ['test', 'mutant', 'output'],
+      },
+    },
+    new_test_files: { type: 'array', items: { type: 'string' }, description: "Output of git diff --name-only --diff-filter=A <base>..<head> -- '*test*'." },
     branch: { type: 'string' },
     head: { type: 'string' },
     worktree_path: { type: 'string' },
@@ -60,7 +70,7 @@ const CODER_SCHEMA = {
     not_checked: { type: 'string' },
     signals: { type: 'array', items: { type: 'string' } },
   },
-  required: ['acceptance', 'files_changed', 'red_run', 'decisions', 'not_checked', 'signals'],
+  required: ['acceptance', 'files_changed', 'red_run', 'characterization', 'new_test_files', 'decisions', 'not_checked', 'signals'],
 }
 
 const DECIDE_OR_STOP = `Decide reversible choices inside the slice's goal yourself: take the simplest option that meets the goal and report it in decisions. Fill stop, and leave the change unfinished, only before you add a dependency, change a public API or contract outside the slice, delete data, touch security, permissions or production infrastructure, launch a run expected to take more than 20 minutes, or when an acceptance criterion cannot be met as written.`
@@ -166,7 +176,7 @@ function coderPrompt(s, findings, previous) {
   const fix = findings
     ? `\n\nThe reviewer asked for fixes. Address each one, then re-prove every acceptance criterion:\n${JSON.stringify(findings, null, 2)}`
     : ''
-  return `${sliceBlock(s)}\n\n${workspaceRule(s, previous)} ${scratchRule(s)}\n\nImplement this slice. Write each new test first and run it before the code: put its command and failing output in red_run. Leave red_run empty only for a change with no new test, and say why in not_checked. Prove each acceptance criterion by running its command; put the real output in your report.\n\n${DECIDE_OR_STOP}${fix}`
+  return `${sliceBlock(s)}\n\n${workspaceRule(s, previous)} ${scratchRule(s)}\n\nImplement this slice. Write each new test first and run it before the code: put its command and failing output in red_run. A test that pins behaviour the slice keeps goes in characterization instead. List the new test files in new_test_files (git diff --name-only --diff-filter=A <base>..<head> -- '*test*'). Leave both lists empty only for a change with no new test, and say why in not_checked. Prove each acceptance criterion by running its command; put the real output in your report.\n\n${DECIDE_OR_STOP}${fix}`
 }
 
 function reviewerPrompt(s, coded, earlierFindings) {
@@ -200,6 +210,9 @@ async function runSlice(s) {
       log(`${s.id}: stopped at gate "${coded.stop.gate}"`)
       return { id: s.id, status: 'stopped', gate: coded.stop.gate, reason: coded.stop.reason, rounds: round, coded, decisions, signals }
     }
+    const proven = [...coded.red_run, ...coded.characterization].map(t => t.test)
+    const unproven = coded.new_test_files.filter(f => !proven.some(t => t.includes(f)))
+    if (unproven.length) return { id: s.id, status: 'blocked', reason: `new test files in neither red_run nor characterization: ${unproven.join(', ')}`, rounds: round, coded, decisions, signals }
     if (!coded.head) return { id: s.id, status: 'blocked', reason: 'coder reported no commit to review', rounds: round, coded, decisions, signals }
 
     review = await agent(reviewerPrompt(s, coded, findings), {
