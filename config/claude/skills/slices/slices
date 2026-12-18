@@ -7,6 +7,7 @@
 
 import datetime
 import fcntl
+import html
 import json
 import os
 import re
@@ -1309,6 +1310,78 @@ def waiting(statuses: list[PrStatus]) -> list[PrStatus]:
     return [s for s in statuses if s.kinds() & {Kind.CI_PENDING, Kind.BOT_MISSING, Kind.MERGEABLE_UNKNOWN}]
 
 
+BADGE_COLORS = {"todo": "#6b7280", "coding": "#2563eb", "review": "#7c3aed", "pr": "#0891b2", "bot-review": "#0e7490", "ready": "#16a34a", "done": "#15803d", "merged": "#15803d", "blocked": "#dc2626", "stopped": "#b45309", "folded": "#6b7280"}
+PAGE_STYLE = """body{font:15px/1.5 system-ui,sans-serif;margin:0 auto;padding:1rem;max-width:900px;color:#111;background:#fff}
+table{border-collapse:collapse;width:100%;margin-bottom:1.5rem}th,td{border-bottom:1px solid #8884;padding:.35rem .5rem;text-align:left;vertical-align:top}
+.badge{color:#fff;border-radius:.6rem;padding:0 .5rem;white-space:nowrap}.warn{background:#fee2e2;color:#7f1d1d;padding:.5rem 1rem;border-radius:.4rem}
+.bad{color:#dc2626}.ok{color:#16a34a}a{color:#2563eb}
+@media(prefers-color-scheme:dark){body{color:#e5e7eb;background:#111827}.warn{background:#450a0a;color:#fecaca}a{color:#60a5fa}.bad{color:#f87171}.ok{color:#4ade80}}"""
+
+
+def status_html(payload: dict[str, Any], name: str, generated: str) -> str:
+    """The `--json` payload as one self-contained page."""
+    esc = html.escape
+
+    def link(url: str, text: str) -> str:
+        return f'<a href="{esc(url, quote=True)}">{esc(text)}</a>'
+
+    def row(*cells_: str) -> str:
+        return "<tr>" + "".join(f"<td>{c}</td>" for c in cells_) + "</tr>"
+
+    def head(*names: str) -> str:
+        return "<tr>" + "".join(f"<th>{esc(n)}</th>" for n in names) + "</tr>"
+
+    slices, prs = payload["slices"], payload["prs"]
+    counts: dict[str, int] = {}
+    for item in slices:
+        counts[item["status"]] = counts.get(item["status"], 0) + 1
+    summary = ", ".join(f"{n} {esc(status)}" for status, n in counts.items()) or "no slices"
+    parts = [
+        f"<h1>{esc(name)}</h1>",
+        f"<p>Generated {esc(generated)}. Slices: {summary}. Signals open: {esc(str(payload['signals_open']))}.</p>",
+    ]
+    if payload["loop_blockers"]:
+        items = "".join(f"<li><b>{esc(b['kind'])}</b>: {esc(b['detail'])}</li>" for b in payload["loop_blockers"])
+        parts.append(f'<div class="warn"><b>Loop blockers</b><ul>{items}</ul></div>')
+    rows = []
+    for item in slices:
+        verdict = item["verdict"]
+        color = BADGE_COLORS.get(item["status"], "#6b7280")
+        rows.append(
+            row(
+                esc(item["id"]),
+                esc(item["goal"]),
+                f'<span class="badge" style="background:{color}">{esc(item["status"])}</span>',
+                esc(f"{verdict['verdict']} {verdict['sha'][:8]} r{verdict['round']}") if verdict else "",
+                " ".join(link(url, url.rsplit("/", 1)[-1]) for url in item["prs"]),
+                esc(str(item["followups_open"])),
+                esc(str(item["signals_open"])),
+            )
+        )
+    parts.append("<h2>Slices</h2><table>" + head("Slice", "Goal", "Status", "Verdict", "PR", "Follow-ups", "Signals") + "".join(rows) + "</table>")
+    rows = []
+    for pr in (p for p in prs if p["state"] == "open"):
+        bot = pr["bot"]
+        score = "-" if bot["score"] is None else f"{bot['score']}/5" + (" (stale)" if bot["stale"] else "")
+        blockers = "".join(f"<li><b>{esc(b['kind'])}</b>: {esc(b['detail'])}</li>" for b in pr["blockers"])
+        rows.append(
+            row(
+                link(pr["url"], f"#{pr['pr']}"),
+                esc(pr["ci"]["state"] or ""),
+                esc(score),
+                esc(str(pr["open_threads"])),
+                esc(pr["mergeable"] or ""),
+                '<span class="ok">yes</span>' if pr["ready"] else '<span class="bad">no</span>',
+                f"<ul>{blockers}</ul>" if blockers else "",
+            )
+        )
+    parts.append("<h2>Open PRs</h2><table>" + head("PR", "CI", "Greptile", "Threads", "Mergeable", "Ready", "Blockers") + "".join(rows) + "</table>")
+    return (
+        f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+        f"<title>{esc(name)} status</title><style>{PAGE_STYLE}</style></head><body>{''.join(parts)}</body></html>"
+    )
+
+
 @app.command(
     epilog="Example: slices status ~/.artifacts/myrepo/loops/my-epic --check --wait",
 )
@@ -1319,12 +1392,15 @@ def status(
     wait: Annotated[bool, typer.Option("--wait", help="Poll until no PR has ci_pending, bot_missing or mergeable_unknown")] = False,
     timeout: Annotated[int, typer.Option("--timeout", help="Seconds --wait polls before it exits 1")] = 1800,
     interval: Annotated[int, typer.Option("--interval", help="Seconds between --wait polls")] = 60,
+    html_path: Annotated[Path | None, typer.Option("--html", help="Write the status as a self-contained HTML page to this file and print its path; not with --json")] = None,
 ) -> None:
     """One result per PR: state, CI, review bot, threads, mergeability and every blocker.
 
     A merged or closed PR has ready false and no blockers. A stale bot score is a note, not a blocker.
     base_moved means commits on the base since the PR's merge base touch a file the PR changes.
     """
+    if as_json and html_path:
+        raise CliError("--html and --json cannot be combined; pick one output")
     loop, refs = parse_targets(targets)
     if not refs and not slice_rows(loop):
         raise CliError("no PR links in the loop file; add the PR URLs to loop.md or pass PR references")
@@ -1342,9 +1418,14 @@ def status(
     assign_slices(statuses, rows)
     loop_blockers = revision_blockers(loop) + pr_missing_blockers(rows)
     summaries = slice_summaries(loop, rows, statuses) if loop else []
+    payload = {"schema": SCHEMA, "prs": [s.to_json() for s in statuses], "slices": summaries, "loop_blockers": [b.to_json() for b in loop_blockers], "signals_open": signals_open, "followups_open": followups_open}
     if as_json:
-        payload = {"schema": SCHEMA, "prs": [s.to_json() for s in statuses], "slices": summaries, "loop_blockers": [b.to_json() for b in loop_blockers], "signals_open": signals_open, "followups_open": followups_open}
         print(json.dumps(payload, indent=2))
+    elif html_path:
+        html_path.parent.mkdir(parents=True, exist_ok=True)
+        generated = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+        html_path.write_text(status_html(payload, loop.parent.name if loop else "PR status", generated))
+        print(html_path.resolve())
     else:
         render(statuses, signals_open, loop_blockers, loop_table(summaries, rows, statuses) if rows else None, followups_open)
     if check and (loop_blockers or any(s.state == "open" and not s.ready for s in statuses)):
