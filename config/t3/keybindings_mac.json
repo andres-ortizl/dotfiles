@@ -1,5 +1,44 @@
 [
   {
+    "command": "thread.stop",
+    "key": "escape",
+    "when": "!terminalFocus && !previewFocus && (!editableFocus || (composerFocus && composerEmpty))"
+  },
+  {
+    "command": "composer.sendAndNextThread",
+    "key": "mod+enter",
+    "when": "composerFocus && !draftThreadRoute && !turnRunning"
+  },
+  {
+    "command": "thread.steerQueuedMessage",
+    "key": "ctrl+enter",
+    "when": "!terminalFocus && (!editableFocus || composerFocus) && (isMac || !composerFocus || composerEmpty)"
+  },
+  {
+    "command": "rightPanel.toggleMaximized",
+    "key": "mod+alt+e"
+  },
+  {
+    "command": "terminal.previous",
+    "key": "ctrl+alt+[",
+    "when": "terminalFocus && !isMac"
+  },
+  {
+    "command": "terminal.next",
+    "key": "ctrl+alt+]",
+    "when": "terminalFocus && !isMac"
+  },
+  {
+    "command": "terminal.previous",
+    "key": "cmd+shift+[",
+    "when": "terminalFocus && isMac"
+  },
+  {
+    "command": "terminal.next",
+    "key": "cmd+shift+]",
+    "when": "terminalFocus && isMac"
+  },
+  {
     "command": "preview.find",
     "key": "mod+f",
     "when": "previewFocus"

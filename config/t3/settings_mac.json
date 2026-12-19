@@ -1,4 +1,5 @@
 {
+  "backgroundCompactionEnabled": true,
   "branchNamingMode": "semantic",
   "defaultModelSelection": {
     "instanceId": "claudeAgent",
@@ -13,6 +14,7 @@
   "defaultTheme": "ember-black",
   "defaultThemeSetAt": "2026-11-18T10:01:22.689Z",
   "defaultThreadEnvMode": "worktree",
+  "githubStarPromptDismissed": true,
   "idleCompaction": "onReturn",
   "projectScriptOverrides": {
     "6e38e1f6-b2c7-44d0-948a-b2ce2b358f05": [
@@ -69,21 +71,28 @@
       ]
     }
   },
+  "providerDisplayNamesMigrated": true,
   "providerInstances": {
+    "claudeAgent": {
+      "driver": "claudeAgent",
+      "usageAccess": "allowed"
+    },
     "codex": {
       "driver": "codex",
       "enabled": false
     },
     "opencode": {
       "driver": "opencode",
-      "enabled": true
+      "enabled": true,
+      "usageAccess": "allowed"
     },
     "pi": {
       "config": {
         "binaryPath": "/Users/andrew/code/dotfiles/bin/pi-env"
       },
       "driver": "pi",
-      "enabled": true
+      "enabled": true,
+      "usageAccess": "allowed"
     }
   },
   "providerModelPreferences": {

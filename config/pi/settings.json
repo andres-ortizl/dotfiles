@@ -11,17 +11,23 @@
     "+codemode"
   ],
   "extensionChangelogVersions": {
-    "{\"source\":\"npm:pi-agent-browser-native\",\"scope\":\"user\"}": "0.9.62",
-    "{\"source\":\"npm:pi-lens\",\"scope\":\"user\"}": "4.5.3",
+    "{\"source\":\"npm:pi-agent-browser-native\",\"scope\":\"user\"}": "0.9.90",
+    "{\"source\":\"npm:pi-lens\",\"scope\":\"user\"}": "4.6.2",
     "{\"source\":\"npm:pi-powerline-footer\",\"scope\":\"user\"}": "0.22.0",
     "{\"source\":\"npm:pi-subagents\",\"scope\":\"user\"}": "0.90.0",
-    "{\"source\":\"npm:pi-web-access\",\"scope\":\"user\"}": "0.48.0"
+    "{\"source\":\"npm:pi-web-access\",\"scope\":\"user\"}": "0.49.0"
   },
   "extensions": [
     "extensions/model-status.ts"
   ],
   "hideThinkingBlock": true,
   "lastChangelogVersion": "1.10.0",
+  "notices": {
+    "cacheMisses": false,
+    "cacheWarming": false,
+    "compactionCosts": false,
+    "reasoningDrops": false
+  },
   "packages": [
     "npm:pi-web-access",
     "npm:pi-subagents",

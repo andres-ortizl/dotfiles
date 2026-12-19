@@ -4,8 +4,11 @@ alias ..="cd .."
 alias ...="cd ../.."
 alias ~="cd ~"
 
-# Files
-alias ls="eza --icons --group-directories-first"
+# Files - for a person at a terminal only: agent shells keep the plain ls and cat their flags expect
+if [[ -t 1 && -z $CLAUDECODE ]]; then
+  alias ls="eza --icons --group-directories-first"
+  alias cat=bat
+fi
 alias ll="eza -l --icons --group-directories-first"
 alias la="eza -la --icons --group-directories-first"
 alias lt="eza --tree --icons --group-directories-first --level=2"
@@ -34,7 +37,6 @@ alias gg="gitui"
 # Utils
 alias k=kubectl
 alias lzd=lazydocker
-alias cat=bat
 alias z.='(zed $PWD &>/dev/null &)'
 alias o.='open .'
 alias s3ls="aws --profile=mgmt s3 ls"

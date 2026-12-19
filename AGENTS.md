@@ -194,9 +194,9 @@ Delegate by role: `explorer` (Haiku) reads and maps, `coder` (Sonnet) implements
 
 - Every slice has a goal in one sentence, an out-of-scope list, and acceptance criteria written as a command and its expected result. Write them before any code, and get the user's approval.
 - A slice is done only when every acceptance criterion has its evidence pasted (the command and its output) and the reviewer passed it. A slice that ends in a PR is `ready` only when `slices status --json` shows `ready` true for it.
-- Every subagent report ends with `Not checked:` and `Signals:` lines. Name the loop folder in every brief: a hook then copies the signals into its `signals.md`.
-- When the user asks "how is it going" or "resume", read `loop.md` first.
-- Close every loop with a retro (`slices retro`): turn the repeated signals into proposed rule or skill changes, and apply the ones the user approves.
+- Every subagent report ends with `Not checked:` and `Signals:` lines. Name the loop folder in every brief: a hook then ingests the report into the loop's `log.jsonl` (a loop not yet migrated keeps its `signals.md`).
+- When the user asks "how is it going" or "resume", answer from `slices status <loop dir> --json`, never from memory.
+- Close every loop with a retro (`slices retro`): turn the repeated signals into proposed rule or skill changes, apply the ones the user approves, and record an outcome for every signal.
 
 ## Explanation Style (ASD-STE100-inspired)
 
@@ -219,6 +219,25 @@ Technical vocabulary and API names are exempt. The STE sentence structure applie
 - In Claude Code, use the Python LSP when a symbol query is clearer than text search.
 - LSP diagnostics do not include type or lint failures. Use `python-hygiene`, `ty check`, or `ruff check`.
 - In harnesses without LSP support, use `ty check` or `ruff check`.
+
+### Shell tools
+
+This machine has the [modern unix](https://github.com/ibraheemdev/modern-unix) tools. They are usually faster and simpler than the classic ones, so reach for them first:
+
+| Tool | Modern take on | Good for |
+|---|---|---|
+| `rg` | `grep` | searching code; respects `.gitignore` |
+| `fd` | `find` | finding files; `-x` runs a command on each match |
+| `jq` | `sed` on JSON | reading and filtering JSON |
+| `yq` | `sed` on YAML | reading and filtering YAML |
+| `sd` | `sed` | find and replace, across many files with `fd -x` |
+| `hyperfine` | `time` | timing a command with repeats and variance |
+| `xh` | `curl` | calling a JSON API by hand: `xh -I POST :8080/api name=x enabled:=true`; `key=value` sends a string, `key:=` any other JSON; exits non-zero on 4xx/5xx; `--offline` shows the request, `--curl` translates it |
+
+- Agent shells have no terminal on stdin, so `xh` reads stdin as the body and refuses `key=value` items: always pass `-I` (`--ignore-stdin`).
+- Keep `curl` in anything written down for others (runbooks, skills, scripts); never use `xh --session`, it stores credentials on disk.
+- `bat`, `eza`, `delta` and the interactive tools are for the user.
+- Agent shells get the plain `ls` and `cat`: the `eza` and `bat` aliases load only in a terminal.
 
 ### Worktree-isolated sessions
 
