@@ -86,11 +86,5 @@
     "imageWidthCells": 60,
     "showImages": true
   },
-  "theme": "catppuccin-mocha-andrew",
-  "notices": {
-    "cacheMisses": false,
-    "cacheWarming": false,
-    "compactionCosts": false,
-    "reasoningDrops": false
-  }
+  "theme": "catppuccin-mocha-andrew"
 }
