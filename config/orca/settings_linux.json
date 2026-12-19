@@ -1,22 +1,22 @@
 {
-  "theme": "dark",
   "appFontFamily": "FiraCode Nerd Font Mono",
-  "editorFontFamily": "FiraCode Nerd Font Mono",
+  "defaultTuiAgent": "pi",
   "editorAutoSave": true,
   "editorAutoSaveDelayMs": 1000,
+  "editorFontFamily": "FiraCode Nerd Font Mono",
   "editorMinimapEnabled": false,
   "editorWordWrap": false,
-  "terminalFontFamily": "FiraCode Nerd Font Mono",
-  "terminalFontSize": 17,
-  "terminalThemeDark": "Catppuccin Mocha",
+  "rightSidebarOpenByDefault": false,
   "terminalColorOverrides": {
     "background": "#11111b",
     "cursor": "#bd93f9",
     "selectionBackground": "#313244"
   },
-  "terminalCursorStyle": "underline",
   "terminalCursorBlink": false,
+  "terminalCursorStyle": "underline",
+  "terminalFontFamily": "FiraCode Nerd Font Mono",
+  "terminalFontSize": 17,
   "terminalMouseHideWhileTyping": true,
-  "rightSidebarOpenByDefault": false,
-  "defaultTuiAgent": "pi"
+  "terminalThemeDark": "Catppuccin Mocha",
+  "theme": "dark"
 }

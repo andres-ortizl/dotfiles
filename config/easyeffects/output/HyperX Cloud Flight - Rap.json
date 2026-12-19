@@ -29,6 +29,17 @@
           "type": "Bell",
           "width": 4.0
         },
+        "band10": {
+          "frequency": 80.0,
+          "gain": 2.5,
+          "mode": "APO (DR)",
+          "mute": false,
+          "q": 0.7,
+          "slope": "x1",
+          "solo": false,
+          "type": "Lo-shelf",
+          "width": 4.0
+        },
         "band2": {
           "frequency": 377.0,
           "gain": 6.5,
@@ -115,17 +126,6 @@
           "slope": "x1",
           "solo": false,
           "type": "Bell",
-          "width": 4.0
-        },
-        "band10": {
-          "frequency": 80.0,
-          "gain": 2.5,
-          "mode": "APO (DR)",
-          "mute": false,
-          "q": 0.7,
-          "slope": "x1",
-          "solo": false,
-          "type": "Lo-shelf",
           "width": 4.0
         }
       },
@@ -157,6 +157,17 @@
           "type": "Bell",
           "width": 4.0
         },
+        "band10": {
+          "frequency": 80.0,
+          "gain": 2.5,
+          "mode": "APO (DR)",
+          "mute": false,
+          "q": 0.7,
+          "slope": "x1",
+          "solo": false,
+          "type": "Lo-shelf",
+          "width": 4.0
+        },
         "band2": {
           "frequency": 377.0,
           "gain": 6.5,
@@ -243,17 +254,6 @@
           "slope": "x1",
           "solo": false,
           "type": "Bell",
-          "width": 4.0
-        },
-        "band10": {
-          "frequency": 80.0,
-          "gain": 2.5,
-          "mode": "APO (DR)",
-          "mute": false,
-          "q": 0.7,
-          "slope": "x1",
-          "solo": false,
-          "type": "Lo-shelf",
           "width": 4.0
         }
       },
