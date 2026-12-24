@@ -8,7 +8,7 @@ export const meta = {
   ],
 }
 
-// args: { epic, repo_path, loop_dir, wave, schemas: { coder, reviewer }, slices: [{ id, goal, out_of_scope, acceptance: [{id, command, expected}], touches, isolation, rehearsal }] }
+// args: { epic, repo_path, loop_dir, wave, schemas: { coder, reviewer }, slices: [{ id, goal, out_of_scope, acceptance: [{id, command, expected}], touches, isolation, rehearsal, base }] }
 const MAX_ROUNDS = 3
 
 const DECIDE_OR_STOP = `Decide reversible choices inside the slice's goal yourself: take the simplest option that meets the goal and report it in decisions. Fill stop, and leave the change unfinished, only before you add a dependency, change a public API or contract outside the slice, delete data, touch security, permissions or production infrastructure, launch a run expected to take more than 20 minutes, or when an acceptance criterion cannot be met as written.`
@@ -34,20 +34,21 @@ function scratchRule(s, role, round) {
 }
 
 function workspaceRule(s, previous) {
-  if (s.isolation === 'worktree' && previous && previous.worktree_path) {
-    return `Work in ${previous.worktree_path}, on branch ${previous.branch}. Commit your fixes there and report the branch, the new head SHA and the worktree path.`
+  const start = `Before you read or change code, run \`git switch -c slices/${args.epic}-${s.id} ${s.base}\`: the slice starts from that commit. If it fails, say why in stop.`
+  if (previous && (previous.worktree_path || s.isolation !== 'worktree')) {
+    return `Work in ${previous.worktree_path || args.repo_path}, on branch ${previous.branch}. Commit your fixes there and report the branch, the new head SHA and the worktree path.`
   }
   if (s.isolation === 'worktree') {
-    return `You run in your own git worktree. Before anything else, append the output of git rev-parse --show-toplevel as one line to the file slices-children inside the directory that git -C ${args.repo_path} rev-parse --absolute-git-dir prints: the thread's settle tears down the worktrees listed there. If that write is refused, say so in your signals and go on. Commit your work on a branch named slices/${args.epic}-${s.id} and report the branch, the head SHA and the worktree path (git rev-parse --show-toplevel).`
+    return `You run in your own git worktree. Before anything else, append the output of git rev-parse --show-toplevel as one line to the file slices-children inside the directory that git -C ${args.repo_path} rev-parse --absolute-git-dir prints: the thread's settle tears down the worktrees listed there. If that write is refused, say so in your signals and go on. ${start} Commit your work on that branch and report the branch, the head SHA and the worktree path (git rev-parse --show-toplevel).`
   }
-  return `Work in ${args.repo_path}, on its current branch. No other slice runs in this wave. Commit your work there and report the branch, the head SHA and the files changed.`
+  return `Work in ${args.repo_path}. No other slice runs in this wave. ${start} Commit your work on that branch and report the branch, the head SHA and the files changed.`
 }
 
 function coderPrompt(s, findings, previous, round) {
   const fix = findings
     ? `\n\nThe reviewer asked for fixes. Address each one, then re-prove every acceptance criterion:\n${JSON.stringify(findings, null, 2)}`
     : ''
-  return `${sliceBlock(s)}\n\n${workspaceRule(s, previous)} ${scratchRule(s, 'coder', round)}\n\nImplement this slice. Write each new test first and run it before the code: put its test file, command and failing output in red_run, with the file spelled as in new_test_files. A test that pins behaviour the slice keeps goes in characterization instead. List the new test files in new_test_files (git diff --name-only --diff-filter=A <base>..<head> -- '*test*'). Leave both lists empty only for a change with no new test, and say why in not_checked. Prove each acceptance criterion by running its command; put the real output in your report.\n\n${DECIDE_OR_STOP}${fix}`
+  return `${sliceBlock(s)}\n\n${workspaceRule(s, previous)} ${scratchRule(s, 'coder', round)}\n\nImplement this slice. Write each new test first and run it before the code: put its test file, command and failing output in red_run, with the file spelled as in new_test_files. A test that pins behaviour the slice keeps goes in characterization instead. List the new test files in new_test_files (git diff --name-only --diff-filter=A <base>..<head> -- '*test*'). Leave both lists empty only for a change with no new test, and say why in not_checked. Prove each acceptance criterion by running its command; put the real output in your report. Add one more acceptance item with id BASE: the command \`git merge-base --is-ancestor ${s.base} <your head SHA>; echo $?\`, its output, and pass true only when it prints 0.\n\n${DECIDE_OR_STOP}${fix}`
 }
 
 function reviewerPrompt(s, coded, earlierFindings, round) {
@@ -81,6 +82,8 @@ async function runSlice(s) {
       log(`${s.id}: stopped at gate "${coded.stop.gate}"`)
       return { id: s.id, status: 'stopped', gate: coded.stop.gate, reason: coded.stop.reason, rounds: round, coded, decisions, signals }
     }
+    const based = coded.acceptance.some(a => a.id === 'BASE' && a.pass && a.output.trim() === '0' && a.command.includes(`--is-ancestor ${s.base} `))
+    if (!based) return { id: s.id, status: 'blocked', reason: `no proof that base ${s.base} is an ancestor of head: the acceptance item BASE is missing or did not print 0`, rounds: round, coded, decisions, signals }
     // Checked here too: the tool that collects the report may not enforce the schema's pattern.
     const complete = (items, keys) => items.filter(t => keys.every(k => t[k] && t[k].trim()))
     const proven = new Set([...complete(coded.red_run, ['test', 'command', 'output']), ...complete(coded.characterization, ['test', 'mutant', 'output'])].map(t => t.file))
@@ -113,6 +116,8 @@ async function runSlice(s) {
 if (!args.schemas || !args.schemas.coder || !args.schemas.reviewer) throw new Error('args.schemas is missing: pass the contents of skills/slices/schemas/coder.json and reviewer.json as { coder, reviewer }.')
 const unrehearsed = args.slices.filter(s => !s.rehearsal).map(s => s.id)
 if (unrehearsed.length) throw new Error(`No rehearsal record for ${unrehearsed.join(', ')}: run \`slices rehearse <loop dir> <slice> --run\` and pass the record id as the slice's \`rehearsal\`.`)
+const baseless = args.slices.filter(s => !s.base).map(s => s.id)
+if (baseless.length) throw new Error(`No \`base\` for ${baseless.join(', ')}: pass the commit each slice starts from, the trunk head or the head of the slices it depends on.`)
 if (!args.loop_dir) throw new Error('args.loop_dir is missing: pass the loop folder so each agent can run `slices scratch`.')
 
 // Slices sharing one checkout cannot each commit, so a review would have no frozen SHA.

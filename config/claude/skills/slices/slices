@@ -216,9 +216,18 @@ def repo_profile(loop: Path) -> Path:
     """The profile folder of a loop's repository, <repo>/loops/<epic>: the one named <repo> or listing it in `artifacts`."""
     profiles = Path(os.environ.get("SLICES_PROFILES") or SCHEMAS.parents[2] / "profiles")
     name = loop.resolve().parent.parent.name
-    claims = {path.parent for path in profiles.glob("*/profile.toml") if name in load_profile(path).artifacts}
+    claims, broken = set(), []
+    for path in sorted(profiles.glob("*/profile.toml")):
+        try:
+            if name in load_profile(path).artifacts:
+                claims.add(path.parent)
+        except CliError as error:
+            broken.append(error)
     if (profiles / name).is_dir():
         claims.add(profiles / name)
+    # A broken file may be the one that claims the name, so an unclaimed name never takes the default past it.
+    if broken and not claims:
+        raise broken[0]
     if len(claims) > 1:
         raise CliError(f"more than one profile claims `{name}`: {', '.join(map(str, sorted(claims)))}; keep one")
     return claims.pop() if claims else profiles / name
@@ -1506,6 +1515,7 @@ def slice_summaries(loop: Path, rows: list[dict[str, str]], statuses: list[PrSta
     summaries = []
     for row in rows:
         slice_id = row["Slice"]
+        linked = pr_refs(row.get("PR", ""))
         verdicts = [r for r in records if r["kind"] == "verdict" and r["slice"] == slice_id]
         summaries.append(
             {
@@ -1513,7 +1523,7 @@ def slice_summaries(loop: Path, rows: list[dict[str, str]], statuses: list[PrSta
                 "goal": names.get(slice_id) or row.get("Goal", ""),
                 "status": row.get("Status", ""),
                 "verdict": {key: verdicts[-1][key] for key in ("verdict", "sha", "round")} if verdicts else None,
-                "prs": [s.url for s in statuses if s.slice == slice_id],
+                "prs": [s.url for s in statuses if (s.repo.lower(), s.pr) in linked],
                 "followups_open": open_by["followup"].count(slice_id),
                 "signals_open": open_by["signal"].count(slice_id),
             }
@@ -1526,7 +1536,7 @@ def loop_table(summaries: list[dict[str, Any]], rows: list[dict[str, str]], stat
     table = []
     for summary, row in zip(summaries, rows, strict=True):
         last = summary["verdict"]
-        mine = [s for s in statuses if s.slice == summary["id"]]
+        mine = [s for s in statuses if s.url in summary["prs"]]
         ready = " ".join(
             "yes" if s.ready else ("no: " + ",".join(sorted(k.value for k in s.kinds()))) if s.state == "open" else s.state for s in mine
         )

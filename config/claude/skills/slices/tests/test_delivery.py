@@ -300,3 +300,43 @@ def test_anyformat_loops_get_the_immutable_paths_of_their_profile(tmp_path):
     )
     done = slices_here("rehearse", loop, "S1")
     assert done.returncode == 1 and "docs/adr" in done.stderr, done.stderr
+
+
+def test_a_pr_linked_in_two_rows_shows_on_both(fake, tmp_path):
+    loop = make_loop(tmp_path / "epic")
+    table = TABLE.replace("| | |", f"| {url(1)} | |", 2)
+    (loop / "loop.md").write_text(table)
+    fake.pr(1)
+    data = fake.status(str(loop))
+    assert [s["prs"] for s in data["slices"]] == [[url(1)], [url(1)], []]
+    printed = fake.run("status", str(loop)).stdout.split("\n")
+    for name in ("S1-first-thing", "S2-second-thing"):
+        line = next(x for x in printed if x.startswith(f"| {name} |"))
+        assert f"| {url(1)} | yes |" in line, line
+
+
+def broken(repo, folder="elsewhere"):
+    path = repo.profile.parent.parent / folder / "profile.toml"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text("artifacts = 3\n")
+    return path
+
+
+@pytest.mark.parametrize("claimed_by", ["its folder", "another profile"])
+def test_a_broken_profile_leaves_the_loops_others_claim(tmp_path, claimed_by):
+    repo = Repo(tmp_path, SINGLE if claimed_by == "its folder" else None)
+    if claimed_by == "another profile":
+        repo.profile.parent.rmdir()
+        claim(repo, "other-name", "myrepo")
+    broken(repo)
+    done = repo.pr("S1", url(1))
+    assert done.returncode == 0, done.stderr
+    assert "single PR" in repo.brief().stdout
+
+
+def test_a_broken_profile_stops_a_loop_no_profile_claims(tmp_path):
+    repo = Repo(tmp_path)
+    repo.profile.parent.rmdir()
+    path = broken(repo)
+    done = repo.brief()
+    assert done.returncode == 2 and str(path) in done.stderr, done.stderr
