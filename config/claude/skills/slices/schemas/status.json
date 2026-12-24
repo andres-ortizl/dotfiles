@@ -33,6 +33,38 @@
     }
   },
   "properties": {
+    "delivery": {
+      "additionalProperties": false,
+      "description": "How the loop's repository ships (profiles/<repo>/profile.toml); null for a PR reference.",
+      "properties": {
+        "bot": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "max_prs": {
+          "type": "integer"
+        },
+        "mode": {
+          "enum": [
+            "stack",
+            "single"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "mode",
+        "bot"
+      ],
+      "type": [
+        "object",
+        "null"
+      ]
+    },
     "followups_open": {
       "description": "Follow-ups without an outcome; null when the loop has no log.jsonl.",
       "type": [
@@ -284,7 +316,8 @@
     "prs",
     "slices",
     "loop_blockers",
-    "signals_open"
+    "signals_open",
+    "delivery"
   ],
   "title": "slices status --json",
   "type": "object"

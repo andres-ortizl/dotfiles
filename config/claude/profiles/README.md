@@ -11,6 +11,7 @@ Personal rules per repository, added on top of the generic stack. They are Andre
 | Repo rules (team) | the repo's own `CLAUDE.md`, `CONTRIBUTING.md`, `.greptile/` | everyone working in that repo |
 | Repo profile (personal) | `config/claude/profiles/<repo>/<role>.md` | Andrew's sessions in that repo only |
 | Repo packs (personal) | `config/claude/profiles/<repo>/packs/<topic>.md`, indexed in `main.md` | only a task or slice whose trigger matches |
+| Repo delivery (personal) | `config/claude/profiles/<repo>/profile.toml`: `[delivery]` `mode` (`stack` with `max_prs`, or `single` with `reason`) and `bot` | the `slices` script; no file means `stack` with 5 |
 | Facts | auto-memory (`~/.claude/projects/.../memory/`) | the main agent only; subagents never see it |
 
 A rule goes in the narrowest layer that holds it: a rule for every repo goes in `AGENTS.md`, a rule for one repo goes in its profile, and a fact that is not an instruction stays in memory.

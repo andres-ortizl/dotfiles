@@ -35,19 +35,19 @@
         "properties": {
           "file": {
             "description": "The test file this item proves, spelled as in new_test_files.",
-            "minLength": 1,
+            "pattern": "\\S",
             "type": "string"
           },
           "mutant": {
-            "minLength": 1,
+            "pattern": "\\S",
             "type": "string"
           },
           "output": {
-            "minLength": 1,
+            "pattern": "\\S",
             "type": "string"
           },
           "test": {
-            "minLength": 1,
+            "pattern": "\\S",
             "type": "string"
           }
         },
@@ -112,21 +112,21 @@
       "items": {
         "properties": {
           "command": {
-            "minLength": 1,
+            "pattern": "\\S",
             "type": "string"
           },
           "file": {
             "description": "The test file this item proves, spelled as in new_test_files.",
-            "minLength": 1,
+            "pattern": "\\S",
             "type": "string"
           },
           "output": {
             "description": "The failing line of the run.",
-            "minLength": 1,
+            "pattern": "\\S",
             "type": "string"
           },
           "test": {
-            "minLength": 1,
+            "pattern": "\\S",
             "type": "string"
           }
         },

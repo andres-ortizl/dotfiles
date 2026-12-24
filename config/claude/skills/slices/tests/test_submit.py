@@ -361,3 +361,45 @@ def test_the_schema_files_are_what_the_models_generate():
         ), (
             f"stale: run `slices schema {role}` and write its output to schemas/{role}.json"
         )
+
+
+@pytest.mark.parametrize(
+    ("field", "key"),
+    [
+        ("red_run", "test"),
+        ("red_run", "command"),
+        ("red_run", "output"),
+        ("characterization", "mutant"),
+        ("characterization", "output"),
+    ],
+)
+def test_a_proof_made_only_of_spaces_is_refused(tmp_path, field, key):
+    loop = make_loop(tmp_path)
+    proof = {**PROOF, "mutant": "m", key: "  \n"}
+    payload = {**SUBMITTED, "red_run": [], field: [proof]}
+    refused(loop, submit(loop, payload), f"{field}[0].{key}")
+
+
+@pytest.mark.parametrize("sha", ["HEAD", "abc123", "abc1234 ", "the last one"])
+def test_a_reviewer_sha_that_is_no_commit_is_refused(tmp_path, sha):
+    loop = make_loop(tmp_path)
+    refused(loop, submit(loop, {**REVIEWER, "sha": sha}, "reviewer", 2), "sha")
+
+
+@pytest.mark.parametrize("content", [b"{not json", b"\xff\xfe", b"[]"])
+def test_a_corrupt_stored_report_is_refused_by_name(tmp_path, content):
+    loop = make_loop(tmp_path)
+    (loop / "plan.md").write_text(
+        "### S1-first-thing: a\n- **Acceptance:**\n  - AC1: `true` -> pass\n"
+    )
+    stored = loop / "reports" / "S1-first-thing-reviewer-r1.json"
+    stored.parent.mkdir()
+    stored.write_bytes(content)
+    handed = submit(loop, {**REVIEWER, "round": 1}, "reviewer", 1)
+    briefed = slices(
+        "brief", loop, "S1", "--role", "coder", "--round", 2, "--worktree", "/w"
+    )
+    for done in (handed, briefed):
+        assert done.returncode == 2, (done.returncode, done.stderr)
+        assert str(stored) in done.stderr, done.stderr
+    assert not (loop / "log.jsonl").exists()

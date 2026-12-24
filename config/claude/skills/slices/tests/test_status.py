@@ -75,6 +75,7 @@ def test_json_keys(fake):
         "loop_blockers",
         "signals_open",
         "followups_open",
+        "delivery",
     }
     expected = {
         "pr",

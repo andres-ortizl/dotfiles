@@ -17,6 +17,7 @@ import signal
 import subprocess
 import sys
 import time
+import tomllib
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -39,6 +40,7 @@ BOT_THRESHOLD = 4
 COMPARE_FILE_CAP = 300
 PR_URL = re.compile(r"github\.com/([^/\s]+)/([^/\s]+)/pull/(\d+)")
 PR_SHORT = re.compile(r"^([^/#\s]+/[^/#\s]+)#(\d+)$")
+COMMIT = r"[0-9a-f]{7,64}"
 STATUSES = ("todo", "coding", "review", "pr", "bot-review", "ready", "done", "merged", "blocked", "stopped", "folded")
 LOG_FILE = "log.jsonl"
 SCHEMAS = Path(__file__).resolve().parent / "schemas"
@@ -169,6 +171,78 @@ def gh_or_none(*args: str) -> Any:
     return json.loads(done.stdout)
 
 
+class DeliveryModel(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    bot: str | None = None
+
+
+class StackDelivery(DeliveryModel):
+    mode: Literal["stack"]
+    max_prs: int = Field(5, ge=1)
+
+    @property
+    def limit(self) -> int:
+        return self.max_prs
+
+
+class SingleDelivery(DeliveryModel):
+    mode: Literal["single"]
+    reason: str = Field(pattern=r"\S")
+
+    @property
+    def limit(self) -> int:
+        return 1
+
+
+class Profile(BaseModel):
+    """profiles/<repo>/profile.toml: a key the tool does not know is refused, never ignored."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+    delivery: Annotated[StackDelivery | SingleDelivery, Field(discriminator="mode")] = StackDelivery(mode="stack")
+
+
+def repo_profile(loop: Path) -> Path:
+    """The profile folder of the repository a loop folder belongs to: <repo>/loops/<epic>."""
+    profiles = Path(os.environ.get("SLICES_PROFILES") or SCHEMAS.parents[2] / "profiles")
+    return profiles / loop.resolve().parent.parent.name
+
+
+def read_delivery(loop: Path) -> tuple[StackDelivery | SingleDelivery, str]:
+    """How the loop's repository ships, and where that rule comes from."""
+    path = repo_profile(loop) / "profile.toml"
+    if not path.is_file():
+        return Profile().delivery, f"the default, no {path}"
+    try:
+        return Profile.model_validate(tomllib.loads(path.read_text())).delivery, f"set by {path}"
+    except ValidationError as error:
+        found = "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in error.errors())
+        raise CliError(f"{path} is refused: {found}") from None
+    except ValueError as error:
+        raise CliError(f"{path} is not TOML: {error}") from None
+
+
+def delivery_line(delivery: dict[str, Any]) -> str:
+    return "single PR" if delivery["mode"] == "single" else f"stack, at most {delivery['max_prs']} PRs"
+
+
+def delivery_rule(loop: Path) -> str:
+    delivery, source = read_delivery(loop)
+    shape = (
+        f"one PR with every slice of the epic ({delivery.reason})"
+        if isinstance(delivery, SingleDelivery)
+        else "one PR per slice, pushed together as a `gh stack`"
+    )
+    bot = f" Review bot: {delivery.bot}." if delivery.bot else ""
+    return (
+        f"{delivery_line(delivery.model_dump())} ({source}): {shape}, once every slice passed its local review.{bot} "
+        "Do not push: the consolidator pushes."
+    )
+
+
+def pr_refs(text: str) -> set[tuple[str, int]]:
+    return {(f"{o}/{r}", int(n)) for o, r, n in PR_URL.findall(text)}
+
+
 def parse_targets(targets: list[str]) -> tuple[Path | None, list[tuple[str, int]]]:
     """A loop dir or loop.md gives every PR linked in it; otherwise each target is one PR reference."""
     first = Path(targets[0]).expanduser()
@@ -176,8 +250,7 @@ def parse_targets(targets: list[str]) -> tuple[Path | None, list[tuple[str, int]
         loop = first / "loop.md" if first.is_dir() else first
         if not loop.is_file():
             raise CliError(f"no loop.md at {loop}; pass the loop folder or PR references")
-        found = {(f"{o}/{r}", int(n)) for o, r, n in PR_URL.findall(loop.read_text())}
-        return loop, sorted(found, key=lambda ref: ref[1])
+        return loop, sorted(pr_refs(loop.read_text()), key=lambda ref: ref[1])
     refs: list[tuple[str, int]] = []
     for target in targets:
         if short := PR_SHORT.match(target):
@@ -439,7 +512,7 @@ def slice_rows(loop: Path | None) -> list[dict[str, str]]:
 def assign_slices(statuses: list[PrStatus], rows: list[dict[str, str]]) -> None:
     for status in statuses:
         for row in rows:
-            if any((f"{o}/{r}", int(n)) == (status.repo, status.pr) for o, r, n in PR_URL.findall(row.get("PR", ""))):
+            if (status.repo, status.pr) in pr_refs(row.get("PR", "")):
                 status.slice = row["Slice"]
                 break
 
@@ -527,17 +600,17 @@ PINNED = "New tests that pin behaviour the slice keeps: the mutant applied to HE
 
 
 class FiledRedRun(RedRun):
-    file: str = Field(min_length=1, description=PROOF_FILE)
-    test: str = Field(min_length=1)
-    command: str = Field(min_length=1)
-    output: str = Field(min_length=1, description=RedRun.model_fields["output"].description)
+    file: str = Field(pattern=r"\S", description=PROOF_FILE)
+    test: str = Field(pattern=r"\S")
+    command: str = Field(pattern=r"\S")
+    output: str = Field(pattern=r"\S", description=RedRun.model_fields["output"].description)
 
 
 class FiledCharacterization(Characterization):
-    file: str = Field(min_length=1, description=PROOF_FILE)
-    test: str = Field(min_length=1)
-    mutant: str = Field(min_length=1)
-    output: str = Field(min_length=1)
+    file: str = Field(pattern=r"\S", description=PROOF_FILE)
+    test: str = Field(pattern=r"\S")
+    mutant: str = Field(pattern=r"\S")
+    output: str = Field(pattern=r"\S")
 
 
 # What `ingest` takes: reports of old loops have no proof `file` and may lack the commit.
@@ -548,7 +621,7 @@ class CoderReport(CoderFields):
 
 # What `submit` takes, and what schemas/coder.json asks of an agent.
 class CoderSubmission(CoderFields):
-    head: str = Field("", pattern=r"^([0-9a-f]{7,64})?$", description="The commit to review. Required unless `stop` is set.")
+    head: str = Field("", pattern=f"^({COMMIT})?$", description="The commit to review. Required unless `stop` is set.")
     red_run: list[FiledRedRun]
     characterization: list[FiledCharacterization] = Field(description=PINNED)
 
@@ -599,7 +672,7 @@ class ReviewerReport(ReportModel):
 
 
 class ReviewerSubmission(ReviewerReport):
-    sha: str = Field(min_length=1, description="The commit you reviewed.")
+    sha: str = Field(pattern=f"^{COMMIT}$", description="The commit you reviewed.")
     round: int = Field(description="The review round, the one of `submit --round`.")
 
 
@@ -1237,8 +1310,7 @@ def only_missing_new_files(text: str, block: list[str]) -> bool:
 
 def immutable_paths(loop: Path) -> list[str]:
     """Paths no acceptance command may search for the absence of: `immutable_paths:` in plan.md or the repo's profile."""
-    profiles = Path(os.environ.get("SLICES_PROFILES") or SCHEMAS.parents[2] / "profiles")
-    sources = [loop / "plan.md", profiles / loop.resolve().parent.parent.name / "main.md"]
+    sources = [loop / "plan.md", repo_profile(loop) / "main.md"]
     found: list[str] = []
     for source in sources:
         for value in IMMUTABLE.findall(source.read_text()) if source.is_file() else []:
@@ -1464,6 +1536,7 @@ def render(
     loop_blockers: list[Finding],
     table: tuple[list[str], list[list[str]]] | None = None,
     followups_open: int | None = None,
+    delivery: dict[str, Any] | None = None,
 ) -> None:
     tty = sys.stdout.isatty() and "NO_COLOR" not in os.environ
     if table:
@@ -1496,6 +1569,8 @@ def render(
     else:
         for s in statuses:
             print(plain_line(s))
+    if delivery:
+        print(f"delivery: {delivery_line(delivery)}")
     for blocker in loop_blockers:
         print(f"loop blocker: {blocker.detail}")
     if signals_open is not None:
@@ -1537,6 +1612,7 @@ def status_html(payload: dict[str, Any], name: str, generated: str) -> str:
     parts = [
         f"<h1>{esc(name)}</h1>",
         f"<p>Generated {esc(generated)}. Slices: {summary}."
+        + (f" Delivery: {esc(delivery_line(payload['delivery']))}." if payload["delivery"] else "")
         + "".join(f" {label}: {esc(str(payload.get(key)))}." for key, label in (("signals_open", "Signals open"), ("followups_open", "Follow-ups open")) if payload.get(key) is not None)
         + "</p>",
     ]
@@ -1604,6 +1680,7 @@ def status(
     loop, refs = parse_targets(targets)
     if not refs and not slice_rows(loop):
         raise CliError("no PR links in the loop file; add the PR URLs to loop.md or pass PR references")
+    delivery = read_delivery(loop.parent)[0].model_dump() if loop else None
     deadline = time.monotonic() + timeout
     statuses = collect(refs)
     while wait and (pending := waiting(statuses)):
@@ -1618,7 +1695,7 @@ def status(
     assign_slices(statuses, rows)
     loop_blockers = revision_blockers(loop) + pr_missing_blockers(rows)
     summaries = slice_summaries(loop, rows, statuses) if loop else []
-    payload = {"schema": SCHEMA, "prs": [s.to_json() for s in statuses], "slices": summaries, "loop_blockers": [b.to_json() for b in loop_blockers], "signals_open": signals_open, "followups_open": followups_open}
+    payload = {"schema": SCHEMA, "prs": [s.to_json() for s in statuses], "slices": summaries, "loop_blockers": [b.to_json() for b in loop_blockers], "signals_open": signals_open, "followups_open": followups_open, "delivery": delivery}
     if as_json:
         print(json.dumps(payload, indent=2))
     elif html_path:
@@ -1627,7 +1704,7 @@ def status(
         html_path.write_text(status_html(payload, loop.parent.name if loop else "PR status", generated))
         print(html_path.resolve())
     else:
-        render(statuses, signals_open, loop_blockers, loop_table(summaries, rows, statuses) if rows else None, followups_open)
+        render(statuses, signals_open, loop_blockers, loop_table(summaries, rows, statuses) if rows else None, followups_open, delivery)
     if check and (loop_blockers or any(s.state == "open" and not s.ready for s in statuses)):
         raise typer.Exit(EXIT_NOT_READY)
 
@@ -1655,6 +1732,7 @@ def row(
 
     The key is the whole first cell, or the part of a slugged id before its first hyphen (S1 for S1-first-thing).
     A Status value must be one of: """ + ", ".join(STATUSES) + """.
+    A PR value that adds a PR over the delivery limit of the repository's profile.toml is refused.
     """
     if not file.is_file():
         raise CliError(f"no file {file}")
@@ -1681,6 +1759,19 @@ def row(
     if column == "Status" and value not in STATUSES:
         raise CliError(f"status '{value}' is not one of: {', '.join(STATUSES)}")
     updated = cells(lines[matches[0]])
+    if column == "PR":
+        delivery, source = read_delivery(file.resolve().parent)
+        table = {}
+        for i in range(header + 2, len(lines)):
+            if not lines[i].startswith("|"):
+                break
+            table[i] = pr_refs(dict(zip(names, cells(lines[i]))).get("PR", ""))
+        held = set().union(*table.values())
+        table[matches[0]] = pr_refs(value)
+        after = set().union(*table.values())
+        # A loop that already holds more than the limit still takes its own PRs; only one more is refused.
+        if pr_refs(value) - held and len(after) > delivery.limit:
+            raise CliError(f"refused: the loop would hold {len(after)} PRs and delivery `{delivery.mode}` allows {delivery.limit} PRs, {source}")
     updated[names.index(column)] = value.replace("|", "\\|")
     lines[matches[0]] = "| " + " | ".join(updated) + " |"
     file.write_text("\n".join(lines))
@@ -1848,6 +1939,17 @@ def read_json(path: Path) -> Any:
         return None
 
 
+def read_report(path: Path) -> dict[str, Any]:
+    """A report stored in reports/; a file that holds no JSON object is refused by name."""
+    try:
+        data = json.loads(path.read_text())
+    except ValueError:
+        data = None
+    if not isinstance(data, dict):
+        raise CliError(f"{path} is corrupt: it holds no report; restore or delete it")
+    return data
+
+
 def submit_command(loop: Path, slice_id: str, role: Role, round_number: int, report: Path) -> str:
     return shlex.join([str(Path(__file__).resolve()), "submit", str(loop), slice_id, "--role", role, "--round", str(round_number), str(report)])
 
@@ -1869,7 +1971,7 @@ def hand_in(loop: Path, slice_token: str, role: Role, round_number: int, text: s
     try:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if path.exists():
-            if json.loads(path.read_text()) == data:
+            if read_report(path) == data:
                 return f"already handed in as {path}; nothing written"
             raise CliError(f"round {round_number} of {slice_id} was already handed in by the {role} with other content, in {path}; nothing was written")
         draft = path.with_suffix(".tmp")
@@ -1949,7 +2051,9 @@ def brief_text(loop: Path, slice_token: str, role: Role, round_number: int, work
         previous = report_path(loop, slice_id, Role.REVIEWER, round_number - 1)
         if not previous.is_file():
             raise CliError(f"no reviewer report of round {round_number - 1} at {previous}; hand it in with `slices submit` first")
-        findings = json.loads(previous.read_text())["findings"]
+        findings = read_report(previous).get("findings")
+        if not isinstance(findings, list):
+            raise CliError(f"{previous} is corrupt: it holds no findings; restore or delete it")
     folder = loop / "scratch" / slice_id / f"{role}-r{round_number}"
     command = submit_command(loop, slice_id, role, round_number, folder / "report.json")
     coded = []
@@ -1973,6 +2077,8 @@ def brief_text(loop: Path, slice_token: str, role: Role, round_number: int, work
         block,
         "## Locked decisions",
         locked_decisions(loop),
+        "## Delivery",
+        delivery_rule(loop),
         *([f"## Open findings of round {round_number - 1}", json.dumps(findings, indent=2, ensure_ascii=False)] if findings is not None else []),
         *coded,
         "## Report",

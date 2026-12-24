@@ -81,7 +81,7 @@ async function runSlice(s) {
       log(`${s.id}: stopped at gate "${coded.stop.gate}"`)
       return { id: s.id, status: 'stopped', gate: coded.stop.gate, reason: coded.stop.reason, rounds: round, coded, decisions, signals }
     }
-    // Checked here too: the tool that collects the report may not enforce the schema's minLength.
+    // Checked here too: the tool that collects the report may not enforce the schema's pattern.
     const complete = (items, keys) => items.filter(t => keys.every(k => t[k] && t[k].trim()))
     const proven = new Set([...complete(coded.red_run, ['test', 'command', 'output']), ...complete(coded.characterization, ['test', 'mutant', 'output'])].map(t => t.file))
     const unproven = coded.new_test_files.filter(f => !proven.has(f))

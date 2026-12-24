@@ -1,0 +1,4 @@
+[delivery]
+mode = "stack"
+max_prs = 5
+bot = "greptile"

@@ -132,7 +132,7 @@
     },
     "sha": {
       "description": "The commit you reviewed.",
-      "minLength": 1,
+      "pattern": "^[0-9a-f]{7,64}$",
       "type": "string"
     },
     "signals": {
