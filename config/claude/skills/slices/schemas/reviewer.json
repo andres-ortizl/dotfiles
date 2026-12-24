@@ -94,7 +94,7 @@
       "type": "array"
     },
     "round": {
-      "description": "The review round. An inline report needs it; `submit --round` and the wave know it.",
+      "description": "The review round, the one of `submit --round`.",
       "type": "integer"
     },
     "rules_read": {
@@ -161,7 +161,8 @@
     "verdict_line",
     "not_checked",
     "signals",
-    "sha"
+    "sha",
+    "round"
   ],
   "type": "object"
 }

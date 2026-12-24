@@ -108,3 +108,32 @@ def test_a_new_test_file_is_proven_by_the_file_of_its_proof(proof, status):
     schemas = {"coder": load_schema("coder"), "reviewer": load_schema("reviewer")}
     out = run_wave(wave_args(schemas=schemas), coded)
     assert out["result"]["slices"][0]["status"] == status
+
+
+@pytest.mark.parametrize(
+    ("field", "empty"),
+    [
+        ("red_run", "test"),
+        ("red_run", "command"),
+        ("red_run", "output"),
+        ("characterization", "mutant"),
+    ],
+)
+def test_a_proof_with_only_its_file_filled_does_not_prove_a_new_test_file(field, empty):
+    proof = {
+        "file": "a/tests/test_x.py",
+        "test": "t",
+        "command": "c",
+        "mutant": "m",
+        "output": "o",
+        empty: " ",
+    }
+    coded = {
+        "acceptance": [], "files_changed": ["a"], "red_run": [], "characterization": [],
+        "new_test_files": ["a/tests/test_x.py"], "head": "h1", "branch": "b",
+        "worktree_path": "/w", "decisions": [], "not_checked": "", "signals": [],
+    }  # fmt: skip
+    coded[field] = [proof]
+    schemas = {"coder": load_schema("coder"), "reviewer": load_schema("reviewer")}
+    out = run_wave(wave_args(schemas=schemas), coded)
+    assert out["result"]["slices"][0]["status"] == "blocked"

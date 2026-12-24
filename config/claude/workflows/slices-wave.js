@@ -81,9 +81,11 @@ async function runSlice(s) {
       log(`${s.id}: stopped at gate "${coded.stop.gate}"`)
       return { id: s.id, status: 'stopped', gate: coded.stop.gate, reason: coded.stop.reason, rounds: round, coded, decisions, signals }
     }
-    const proven = new Set([...coded.red_run, ...coded.characterization].map(t => t.file))
+    // Checked here too: the tool that collects the report may not enforce the schema's minLength.
+    const complete = (items, keys) => items.filter(t => keys.every(k => t[k] && t[k].trim()))
+    const proven = new Set([...complete(coded.red_run, ['test', 'command', 'output']), ...complete(coded.characterization, ['test', 'mutant', 'output'])].map(t => t.file))
     const unproven = coded.new_test_files.filter(f => !proven.has(f))
-    if (unproven.length) return { id: s.id, status: 'blocked', reason: `new test files in neither red_run nor characterization: ${unproven.join(', ')}`, rounds: round, coded, decisions, signals }
+    if (unproven.length) return { id: s.id, status: 'blocked', reason: `new test files with no complete item in red_run or characterization: ${unproven.join(', ')}`, rounds: round, coded, decisions, signals }
     if (!coded.head) return { id: s.id, status: 'blocked', reason: 'coder reported no commit to review', rounds: round, coded, decisions, signals }
 
     review = await agent(reviewerPrompt(s, coded, findings, round), {

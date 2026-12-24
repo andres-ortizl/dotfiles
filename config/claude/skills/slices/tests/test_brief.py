@@ -90,3 +90,20 @@ def test_the_submit_command_of_the_brief_accepts_the_report(tmp_path):
         json.dump(SUBMITTED, handle)
     done = slices(*argv[1:])
     assert done.returncode == 0, done.stderr
+
+
+def test_the_reviewer_brief_names_the_coder_report_of_its_round_or_says_there_is_none(
+    tmp_path,
+):
+    loop = loop_of(tmp_path)
+    assert "No coder report was handed in for round 1" in brief(loop, "reviewer").stdout
+    assert submit(loop, SUBMITTED).returncode == 0
+    out = brief(loop, "reviewer").stdout
+    assert str(loop / "reports" / "S1-first-thing-coder-r1.json") in out
+    assert "## Coder report" not in brief(loop, "coder").stdout
+
+
+def test_the_brief_says_which_fields_tie_the_report_to_its_round(tmp_path):
+    loop = loop_of(tmp_path)
+    assert "set `round` to 1 and `sha`" in brief(loop, "reviewer").stdout
+    assert "set `head`" in brief(loop, "coder").stdout

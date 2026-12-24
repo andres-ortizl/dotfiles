@@ -25,7 +25,6 @@ from typing import Annotated, Any, Literal
 
 import typer
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from pydantic.json_schema import SkipJsonSchema
 from rich.console import Console
 from rich.table import Table
 
@@ -519,7 +518,8 @@ class CoderFields(ReportModel):
     branch: str = ""
     head: str = ""
     worktree_path: str = ""
-    stop: Stop | SkipJsonSchema[None] = None
+    # None stands for no gate and is never validated: an explicit null is a wrong field, as the old check had it.
+    stop: Stop = Field(default=None)  # ty: ignore[invalid-assignment]
 
 
 PROOF_FILE = "The test file this item proves, spelled as in new_test_files."
@@ -528,10 +528,16 @@ PINNED = "New tests that pin behaviour the slice keeps: the mutant applied to HE
 
 class FiledRedRun(RedRun):
     file: str = Field(min_length=1, description=PROOF_FILE)
+    test: str = Field(min_length=1)
+    command: str = Field(min_length=1)
+    output: str = Field(min_length=1, description=RedRun.model_fields["output"].description)
 
 
 class FiledCharacterization(Characterization):
     file: str = Field(min_length=1, description=PROOF_FILE)
+    test: str = Field(min_length=1)
+    mutant: str = Field(min_length=1)
+    output: str = Field(min_length=1)
 
 
 # What `ingest` takes: reports of old loops have no proof `file` and may lack the commit.
@@ -542,6 +548,7 @@ class CoderReport(CoderFields):
 
 # What `submit` takes, and what schemas/coder.json asks of an agent.
 class CoderSubmission(CoderFields):
+    head: str = Field("", pattern=r"^([0-9a-f]{7,64})?$", description="The commit to review. Required unless `stop` is set.")
     red_run: list[FiledRedRun]
     characterization: list[FiledCharacterization] = Field(description=PINNED)
 
@@ -593,6 +600,7 @@ class ReviewerReport(ReportModel):
 
 class ReviewerSubmission(ReviewerReport):
     sha: str = Field(min_length=1, description="The commit you reviewed.")
+    round: int = Field(description="The review round, the one of `submit --round`.")
 
 
 class Role(StrEnum):
@@ -1804,19 +1812,50 @@ def submission_errors(role: Role, data: Any, round_number: int) -> list[str]:
         ]
         if not report.head and not report.stop:
             errors.append("head: expected the commit to review; only a report with `stop` may omit it")
-    elif isinstance(report, ReviewerReport) and report.round not in (0, round_number):
+    elif isinstance(report, ReviewerReport) and report.round != round_number:
         errors = [f"round: expected {round_number}, the round of --round, got {report.round}"]
-    return errors
+    return errors + empty_text_errors(role, data)
+
+
+def empty_text_errors(role: Role, data: dict[str, Any]) -> list[str]:
+    """Text that becomes a log record and that the log refuses when empty."""
+    errors = [
+        f"signals[{i}]: expected text after the tags, or `none`"
+        for i, entry in enumerate(data["signals"])
+        if any(not fields["text"] for _, _, fields in signal_records([entry], role))
+    ]
+    name, keys = ("decisions", ("chosen", "over", "why", "revert")) if role == Role.CODER else ("findings", ("title", "location"))
+    return errors + [f"{name}[{i}].{key}: expected non-empty text" for i, item in enumerate(data[name]) for key in keys if not item[key]]
+
+
+def report_slice(loop: Path, token: str) -> str:
+    """The slice id of a report or brief; it becomes part of a file name."""
+    slice_id = resolve_slice(loop, token)
+    if slice_id in ("", ".", "..") or "/" in slice_id:
+        raise CliError(f"not a slice id: {slice_id}")
+    return slice_id
 
 
 def report_path(loop: Path, slice_id: str, role: Role, round_number: int) -> Path:
     return loop / "reports" / f"{slice_id}-{role}-r{round_number}.json"
 
 
+def read_json(path: Path) -> Any:
+    """None when there is no file, or half of one."""
+    try:
+        return json.loads(path.read_text())
+    except (FileNotFoundError, ValueError):
+        return None
+
+
+def submit_command(loop: Path, slice_id: str, role: Role, round_number: int, report: Path) -> str:
+    return shlex.join([str(Path(__file__).resolve()), "submit", str(loop), slice_id, "--role", role, "--round", str(round_number), str(report)])
+
+
 def hand_in(loop: Path, slice_token: str, role: Role, round_number: int, text: str) -> str:
     if not loop.is_dir():
         raise CliError(f"no loop folder {loop}")
-    slice_id = resolve_slice(loop, slice_token)
+    slice_id = report_slice(loop, slice_token)
     try:
         data = json.loads(text)
     except json.JSONDecodeError as error:
@@ -1833,11 +1872,29 @@ def hand_in(loop: Path, slice_token: str, role: Role, round_number: int, text: s
             if json.loads(path.read_text()) == data:
                 return f"already handed in as {path}; nothing written"
             raise CliError(f"round {round_number} of {slice_id} was already handed in by the {role} with other content, in {path}; nothing was written")
-        # Records first: after a crash before the file exists, the same submit writes only what is missing.
-        written, skipped = append_records(loop, [(kind, by, slice_id, None, fields) for kind, by, fields in items], skip_duplicates=True)
-        path.parent.mkdir(exist_ok=True)
         draft = path.with_suffix(".tmp")
-        draft.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+        left = read_json(draft)
+        if left is not None and left != data:
+            command = submit_command(loop, slice_id, role, round_number, draft)
+            raise CliError(
+                f"an earlier submit of round {round_number} of {slice_id} stopped before it stored {draft}, and its records may be in {LOG_FILE}; nothing was written. "
+                f"Finish it with `{command}`. Delete the file and submit again only if {LOG_FILE} holds none of its records."
+            )
+        # The file before the records: what cannot be stored is never recorded, and after a stop in between the same submit finishes.
+        if left is None:
+            path.parent.mkdir(exist_ok=True)
+            try:
+                draft.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+            except (OSError, ValueError):
+                draft.unlink(missing_ok=True)
+                raise
+        try:
+            written, skipped = append_records(loop, [(kind, by, slice_id, None, fields) for kind, by, fields in items], skip_duplicates=True)
+        except CliError:
+            # A refused batch writes no record; a tmp of an earlier submit stays, its records may be there.
+            if left is None:
+                draft.unlink()
+            raise
         draft.replace(path)
     finally:
         os.close(lock)
@@ -1859,7 +1916,7 @@ def submit(
     try:
         text = sys.stdin.read() if report == "-" else Path(report).expanduser().read_text()
         print(hand_in(loop.expanduser(), slice_id, role, round_number, text))
-    except (CliError, OSError) as error:
+    except (CliError, OSError, UnicodeError) as error:
         raise Refused(str(error)) from None
 
 
@@ -1883,7 +1940,7 @@ def locked_decisions(loop: Path) -> str:
 def brief_text(loop: Path, slice_token: str, role: Role, round_number: int, worktree: Path, base: str | None, head: str | None) -> str:
     if not loop.is_dir():
         raise CliError(f"no loop folder {loop}")
-    slice_id = resolve_slice(loop, slice_token)
+    slice_id = report_slice(loop, slice_token)
     block = "\n".join(slice_block(loop, slice_id)).rstrip()
     if not any(AC_ANY.match(line) for line in block.splitlines()):
         raise CliError(f"the {slice_id} block of plan.md has no acceptance criteria (`- AC1: ...` lines); write them first")
@@ -1894,7 +1951,12 @@ def brief_text(loop: Path, slice_token: str, role: Role, round_number: int, work
             raise CliError(f"no reviewer report of round {round_number - 1} at {previous}; hand it in with `slices submit` first")
         findings = json.loads(previous.read_text())["findings"]
     folder = loop / "scratch" / slice_id / f"{role}-r{round_number}"
-    command = shlex.join([str(Path(__file__).resolve()), "submit", str(loop), slice_id, "--role", role, "--round", str(round_number), str(folder / "report.json")])
+    command = submit_command(loop, slice_id, role, round_number, folder / "report.json")
+    coded = []
+    if role == Role.REVIEWER:
+        report = report_path(loop, slice_id, Role.CODER, round_number)
+        coded = ["## Coder report", f"Read {report}." if report.is_file() else f"No coder report was handed in for round {round_number}."]
+    ties = f"set `round` to {round_number} and `sha` to the commit you reviewed" if role == Role.REVIEWER else "set `head` to the commit you report, unless you fill `stop`"
     parts = [
         "\n".join(
             [
@@ -1912,7 +1974,9 @@ def brief_text(loop: Path, slice_token: str, role: Role, round_number: int, work
         "## Locked decisions",
         locked_decisions(loop),
         *([f"## Open findings of round {round_number - 1}", json.dumps(findings, indent=2, ensure_ascii=False)] if findings is not None else []),
+        *coded,
         "## Report",
+        f"In the report, {ties}.",
         f"Write your report as JSON to {folder / 'report.json'}, in the format of {SCHEMAS / f'{role}.json'}. Then hand it in; a refusal names each field to fix:",
         f"    {command}",
     ]

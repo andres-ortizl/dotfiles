@@ -39,12 +39,15 @@
             "type": "string"
           },
           "mutant": {
+            "minLength": 1,
             "type": "string"
           },
           "output": {
+            "minLength": 1,
             "type": "string"
           },
           "test": {
+            "minLength": 1,
             "type": "string"
           }
         },
@@ -91,6 +94,8 @@
       "type": "array"
     },
     "head": {
+      "description": "The commit to review. Required unless `stop` is set.",
+      "pattern": "^([0-9a-f]{7,64})?$",
       "type": "string"
     },
     "new_test_files": {
@@ -107,6 +112,7 @@
       "items": {
         "properties": {
           "command": {
+            "minLength": 1,
             "type": "string"
           },
           "file": {
@@ -116,9 +122,11 @@
           },
           "output": {
             "description": "The failing line of the run.",
+            "minLength": 1,
             "type": "string"
           },
           "test": {
+            "minLength": 1,
             "type": "string"
           }
         },
