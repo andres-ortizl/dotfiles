@@ -4,7 +4,7 @@ set -euo pipefail
 
 input=$(cat)
 [ "$(jq -r '.stop_hook_active // false' <<<"$input")" = true ] && exit 0
-# A slices-wave agent reports through its schema, which already requires these fields.
+# A slices-wave agent hands in with `slices submit`, which already requires these fields.
 [[ "$(jq -r '.agent_transcript_path // ""' <<<"$input")" == */subagents/workflows/* ]] && exit 0
 
 report=$(jq -r '.last_assistant_message // ""' <<<"$input")

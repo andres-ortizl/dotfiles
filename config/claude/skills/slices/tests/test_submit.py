@@ -395,7 +395,8 @@ def test_a_corrupt_stored_report_is_refused_by_name(tmp_path, content):
     stored = loop / "reports" / "S1-first-thing-reviewer-r1.json"
     stored.parent.mkdir()
     stored.write_bytes(content)
-    handed = submit(loop, {**REVIEWER, "round": 1}, "reviewer", 1)
+    probe = {"target": "t", "location": "l", "inputs": "i", "result": "r"}
+    handed = submit(loop, {**REVIEWER, "round": 1, "probes": [probe]}, "reviewer", 1)
     briefed = slices(
         "brief", loop, "S1", "--role", "coder", "--round", 2, "--worktree", "/w"
     )

@@ -7,8 +7,6 @@ from pathlib import Path
 
 import pytest
 
-from conftest import load_schema
-
 WAVE = Path(__file__).resolve().parents[3] / "workflows" / "slices-wave.js"
 
 DRIVER = """
@@ -18,9 +16,13 @@ const body = fs.readFileSync(input.script, 'utf8').replace(/^export const meta =
 const seen = []
 const agent = async (prompt, opts) => {
   seen.push({ agentType: opts.agentType, schema: opts.schema, prompt, isolation: opts.isolation })
-  if (opts.agentType === 'coder')
-    return input.coded || { acceptance: [{ id: 'BASE', command: 'git merge-base --is-ancestor b4se000 h1; echo $?', output: '0', pass: true }], files_changed: ['a'], red_run: [], characterization: [], new_test_files: [], head: 'h1', branch: 'b', worktree_path: '/w', decisions: [], not_checked: '', signals: [] }
-  return { acceptance: [{ id: 'AC1', pass: true, evidence: 'x' }], findings: [], rules_read: [], probes: [{ target: 't', location: 'l', inputs: 'i', result: 'r' }], verdict: 'ship', verdict_line: 'Verdict: ship', not_checked: '', signals: [] }
+  const role = opts.agentType
+  const round = Number(prompt.match(/--round (\\d+)/)[1])
+  const report = `/l/reports/S1-first-${role}-r${round}.json`
+  const given = (input.receipts[role] || [])[round - 1]
+  if (given !== undefined) return given && { report, ...given }
+  if (role === 'coder') return { report, head: 'c0de' + round, branch: 'b', worktree_path: '/w' }
+  return { report, verdict: 'ship' }
 }
 const pipeline = async (items, fn) => Promise.all(items.map(fn))
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor
@@ -31,22 +33,15 @@ run(input.args, agent, pipeline, () => {}).then(
 )
 """
 
-PROVEN_BASE = {
-    "id": "BASE",
-    "command": "git merge-base --is-ancestor b4se000 h1; echo $?",
-    "output": "0\n",
-    "pass": True,
-}
-
 pytestmark = pytest.mark.skipif(
     not shutil.which("node"), reason="node is not installed"
 )
 
 
-def run_wave(args: dict, coded: dict | None = None) -> dict:
+def run_wave(args: dict, **receipts) -> dict:
     done = subprocess.run(
         ["node", "-e", DRIVER],
-        input=json.dumps({"script": str(WAVE), "args": args, "coded": coded}),
+        input=json.dumps({"script": str(WAVE), "args": args, "receipts": receipts}),
         capture_output=True,
         text=True,
     )
@@ -54,136 +49,109 @@ def run_wave(args: dict, coded: dict | None = None) -> dict:
     return json.loads(done.stdout)
 
 
-def wave_args(**extra) -> dict:
+def wave_args(**slice_fields) -> dict:
     sl = {
         "id": "S1-first",
-        "goal": "g",
-        "out_of_scope": "-",
-        "touches": "-",
+        "goal": "a goal only the plan should carry",
         "isolation": "none",
         "rehearsal": "L7",
         "base": "b4se000",
-        "acceptance": [{"id": "AC1", "command": "true", "expected": "ok"}],
+        **slice_fields,
     }
-    return {
-        "epic": "e",
-        "repo_path": "/r",
-        "loop_dir": "/l",
-        "wave": 1,
-        "slices": [sl],
-        **extra,
+    return {"epic": "e", "repo_path": "/r", "loop_dir": "/l", "wave": 1, "slices": [sl]}
+
+
+def only(out: dict) -> dict:
+    return out["result"]["slices"][0]
+
+
+def test_a_shipped_slice_returns_a_short_receipt():
+    out = run_wave(wave_args())
+    assert only(out) == {
+        "id": "S1-first",
+        "status": "done",
+        "rounds": 1,
+        "head": "c0de1",
+        "verdict": "ship",
+        "reports": {
+            "coder": "/l/reports/S1-first-coder-r1.json",
+            "reviewer": "/l/reports/S1-first-reviewer-r1.json",
+        },
     }
 
 
-def test_the_schemas_are_files_the_agents_receive():
-    schemas = {"coder": load_schema("coder"), "reviewer": load_schema("reviewer")}
-    out = run_wave(wave_args(schemas=schemas))
-    assert out["result"]["slices"][0]["status"] == "done"
-    coder, reviewer = (s["schema"] for s in out["seen"])
-    assert coder == schemas["coder"]
-    # Round one makes the probes mandatory; the rest is the file.
-    reviewer["properties"]["probes"].pop("minItems")
-    assert reviewer == schemas["reviewer"]
+def test_the_prompts_hold_the_brief_command_and_no_brief_text():
+    out = run_wave(wave_args(), reviewer=[{"verdict": "fix"}, {"verdict": "ship"}])
+    coder, reviewer, fixer, again = (s["prompt"] for s in out["seen"])
+    start = "slices brief /l S1-first --role"
+    assert f"{start} coder --round 1 --worktree /r --base b4se000" in coder, coder
+    assert (
+        f"{start} reviewer --round 1 --worktree /w --base b4se000 --head c0de1"
+        in reviewer
+    )
+    assert f"{start} coder --round 2 --worktree /w --base b4se000" in fixer, fixer
+    assert (
+        f"{start} reviewer --round 2 --worktree /w --base b4se000 --head c0de2" in again
+    )
+    for prompt in (coder, reviewer, fixer, again):
+        assert prompt.startswith('Slice S1-first of epic "e"\n')
+        for word in ("a goal only", "finding", "Acceptance", "coder's report", "{"):
+            assert word not in prompt, (word, prompt)
+    assert only(out)["rounds"] == 2
 
 
-def test_a_wave_without_the_schemas_is_refused():
-    assert "args.schemas" in run_wave(wave_args())["error"]
+def test_an_isolated_coder_finds_its_worktree_and_registers_it_once():
+    out = run_wave(wave_args(isolation="worktree"), reviewer=[{"verdict": "fix"}])
+    coder, _, fixer = out["seen"][:3]
+    assert coder["isolation"] == "worktree" and fixer.get("isolation") is None
+    assert "git rev-parse --show-toplevel" in coder["prompt"]
+    assert "--register /r" in coder["prompt"] and "--register" not in fixer["prompt"]
+    assert "--worktree /w" in fixer["prompt"]
+
+
+def test_a_slice_of_a_plan_written_before_the_rules_says_so_to_brief():
+    out = run_wave(wave_args(old_plan=True))
+    assert all("--old-plan" in s["prompt"] for s in out["seen"])
+
+
+@pytest.mark.parametrize(
+    ("receipts", "status", "word"),
+    [
+        ({"coder": [None]}, "blocked", "died"),
+        (
+            {"coder": [{"report": "/l/reports/other.json", "head": "c0de1"}]},
+            "blocked",
+            "hand",
+        ),
+        ({"coder": [{"head": ""}]}, "blocked", "commit"),
+        (
+            {
+                "coder": [
+                    {"head": "", "stop": {"gate": "dependency", "reason": "needs one"}}
+                ]
+            },
+            "stopped",
+            "needs one",
+        ),
+        ({"reviewer": [None]}, "blocked", "died"),
+        ({"reviewer": [{"report": "", "verdict": "ship"}]}, "blocked", "hand"),
+        ({"reviewer": [{"verdict": "fix"}] * 3}, "blocked", "3 rounds"),
+    ],
+)
+def test_a_slice_that_cannot_finish_says_why(receipts, status, word):
+    result = only(run_wave(wave_args(), **receipts))
+    assert result["status"] == status and word in result["reason"], result
 
 
 def test_a_slice_with_no_rehearsal_record_is_refused():
-    args = wave_args(schemas={"coder": {}, "reviewer": {}})
+    args = wave_args()
     del args["slices"][0]["rehearsal"]
-    assert (
-        "S1-first" in run_wave(args)["error"]
-        and "slices rehearse" in run_wave(args)["error"]
-    )
-
-
-@pytest.mark.parametrize(
-    ("proof", "status"),
-    [
-        ({"file": "a/tests/test_x.py", "test": "test_x.py (before any code)"}, "done"),
-        ({"file": "a/tests/test_y.py", "test": "a/tests/test_x.py"}, "blocked"),
-    ],
-)
-def test_a_new_test_file_is_proven_by_the_file_of_its_proof(proof, status):
-    coded = {
-        "acceptance": [PROVEN_BASE], "files_changed": ["a"], "characterization": [],
-        "red_run": [{**proof, "command": "c", "output": "o"}],
-        "new_test_files": ["a/tests/test_x.py"], "head": "h1", "branch": "b",
-        "worktree_path": "/w", "decisions": [], "not_checked": "", "signals": [],
-    }  # fmt: skip
-    schemas = {"coder": load_schema("coder"), "reviewer": load_schema("reviewer")}
-    out = run_wave(wave_args(schemas=schemas), coded)
-    assert out["result"]["slices"][0]["status"] == status
-
-
-@pytest.mark.parametrize(
-    ("field", "empty"),
-    [
-        ("red_run", "test"),
-        ("red_run", "command"),
-        ("red_run", "output"),
-        ("characterization", "mutant"),
-    ],
-)
-def test_a_proof_with_only_its_file_filled_does_not_prove_a_new_test_file(field, empty):
-    proof = {
-        "file": "a/tests/test_x.py",
-        "test": "t",
-        "command": "c",
-        "mutant": "m",
-        "output": "o",
-        empty: " ",
-    }
-    coded = {
-        "acceptance": [PROVEN_BASE], "files_changed": ["a"], "red_run": [], "characterization": [],
-        "new_test_files": ["a/tests/test_x.py"], "head": "h1", "branch": "b",
-        "worktree_path": "/w", "decisions": [], "not_checked": "", "signals": [],
-    }  # fmt: skip
-    coded[field] = [proof]
-    schemas = {"coder": load_schema("coder"), "reviewer": load_schema("reviewer")}
-    out = run_wave(wave_args(schemas=schemas), coded)
-    assert out["result"]["slices"][0]["status"] == "blocked"
-
-
-def schemas() -> dict:
-    return {"coder": load_schema("coder"), "reviewer": load_schema("reviewer")}
+    error = run_wave(args)["error"]
+    assert "S1-first" in error and "slices rehearse" in error
 
 
 def test_a_slice_with_no_base_is_refused():
-    args = wave_args(schemas=schemas())
+    args = wave_args()
     del args["slices"][0]["base"]
-    out = run_wave(args)
-    assert "S1-first" in out["error"] and "`base`" in out["error"], out
-
-
-@pytest.mark.parametrize("isolation", ["worktree", "none"])
-def test_the_coder_starts_its_branch_from_the_base(isolation):
-    args = wave_args(schemas=schemas())
-    args["slices"][0]["isolation"] = isolation
-    coder = run_wave(args)["seen"][0]["prompt"]
-    assert "git switch -c slices/e-S1-first b4se000" in coder, coder
-    assert "git merge-base --is-ancestor b4se000" in coder, coder
-
-
-@pytest.mark.parametrize(
-    "proof",
-    [
-        None,
-        {**PROVEN_BASE, "output": "1"},
-        {**PROVEN_BASE, "pass": False},
-        {**PROVEN_BASE, "command": "git merge-base --is-ancestor other h1; echo $?"},
-    ],
-)
-def test_a_head_not_proven_to_descend_from_the_base_is_not_reviewed(proof):
-    coded = {
-        "acceptance": [proof] if proof else [], "files_changed": ["a"],
-        "red_run": [], "characterization": [], "new_test_files": [], "head": "h1",
-        "branch": "b", "worktree_path": "/w", "decisions": [], "not_checked": "",
-        "signals": [],
-    }  # fmt: skip
-    out = run_wave(wave_args(schemas=schemas()), coded)
-    result = out["result"]["slices"][0]
-    assert result["status"] == "blocked" and "b4se000" in result["reason"], result
-    assert [s["agentType"] for s in out["seen"]] == ["coder"]
+    error = run_wave(args)["error"]
+    assert "S1-first" in error and "`base`" in error

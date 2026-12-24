@@ -15,7 +15,8 @@
 <!-- A slice id is S<n>-<slug>: the slug is two or three kebab-case words of the name, as in a branch name. Commands take the full id or the bare S<n>. -->
 
 ### S1-<slug>: <name>
-- **Goal:** <one sentence, user-visible or behavioural>
+- **Goal:** <one sentence of at most 40 words, user-visible or behavioural>
+- **Constraints:** <one sentence for each rule the agents must keep, with the pack lines; or none>
 - **Out of scope:** <list>
 - **Touches:** <files or areas; mark each file the slice adds as `path` (new)>
 - **Depends on:** <slice ids, or none>
@@ -24,6 +25,7 @@
 - **Acceptance:**
   - AC1: `<command>` -> <expected result>
   - AC2: `<command>` -> <expected result>
+  - AC3: <what only the user can judge> -> pending user
 - **Ends in:** <a PR against <base> | a local change | no code>
 - **Linear:** <ticket ID | none>
 - **Merge:** manual | auto (only with a PR; manual unless the user says auto)

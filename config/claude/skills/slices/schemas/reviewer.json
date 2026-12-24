@@ -10,7 +10,15 @@
             "type": "string"
           },
           "pass": {
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "const": "pending user",
+                "type": "string"
+              }
+            ]
           }
         },
         "required": [

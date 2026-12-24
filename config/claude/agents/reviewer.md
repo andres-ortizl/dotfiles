@@ -49,4 +49,4 @@ Signals: [scope] <friction you hit> -> <suggested fix>   (or "none")
 
 `scope` is `slice`, `repo`, `tooling` or `product` (a need of the product, for the backlog).
 
-Then repeat the report as one fenced `json` block that matches `~/code/dotfiles/config/claude/skills/slices/schemas/reviewer.json`, with the `sha` you reviewed and the review `round`. `slices ingest` reads the block; the text above stays for the reader.
+When your brief gives a `submit` command, write the report as JSON and hand it in with it, once. It refuses a wrong field and names it: fix the field and submit again. The lines above stay for the reader.

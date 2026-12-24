@@ -253,3 +253,16 @@ def test_data_that_mentions_not_found_is_recorded(tmp_path, output):
     done = rehearse(root, "--run", cwd=repo)
     assert done.returncode == 0, done.stderr
     assert [r["kind"] for r in records(root)] == ["rehearsal"]
+
+
+def test_a_criterion_left_to_the_user_is_not_run_and_does_not_refuse(tmp_path):
+    root = loop(tmp_path, ("true", "ok"))
+    plan_file = root / "plan.md"
+    plan_file.write_text(
+        plan_file.read_text().replace(
+            "- **Ends in:** a PR",
+            "  - AC9: the user reads the page -> pending user\n- **Ends in:** a PR",
+        )
+    )
+    done = rehearse(root)
+    assert done.returncode == 0, done.stderr

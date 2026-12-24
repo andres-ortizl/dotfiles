@@ -16,6 +16,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import textwrap
 import time
 import tomllib
 from concurrent.futures import ThreadPoolExecutor
@@ -44,6 +45,10 @@ COMMIT = r"[0-9a-f]{7,64}"
 STATUSES = ("todo", "coding", "review", "pr", "bot-review", "ready", "done", "merged", "blocked", "stopped", "folded")
 LOG_FILE = "log.jsonl"
 SCHEMAS = Path(__file__).resolve().parent / "schemas"
+PENDING = "pending user"
+PENDING_AC = re.compile(rf"->\s*{PENDING}\b")
+PLAN_FIELD = re.compile(r"^- \*\*(.+?):?\*\*:?\s*(.*)$")
+GOAL_WORDS = 40
 PLAN_HEADING = re.compile(r"^###\s+([A-Za-z][A-Za-z0-9]*(?:-[a-z0-9]+)*):\s+(.+?)\s*$")
 OUTCOME_TAG = re.compile(r"\[(used|dup|dropped)")
 LOCKED = re.compile(r"^(#{2,3} |\*\*)Locked decisions")
@@ -245,18 +250,15 @@ def delivery_line(delivery: dict[str, Any]) -> str:
     return "single PR" if delivery["mode"] == "single" else f"stack, at most {delivery['max_prs']} PRs"
 
 
-def delivery_rule(loop: Path) -> str:
+def delivery_rule(loop: Path) -> list[str]:
     delivery, source = read_delivery(loop)
     shape = (
-        f"one PR with every slice of the epic ({delivery.reason}), pushed once every slice passed its local review"
+        f"One PR with every slice of the epic ({delivery.reason}), pushed once every slice passed its local review."
         if isinstance(delivery, SingleDelivery)
-        else "one PR per slice, pushed together as a `gh stack` once each of them passed its local review; a larger epic ships in successive stacks"
+        else "One PR per slice, pushed together as a `gh stack` once each of them passed its local review; a larger epic ships in successive stacks."
     )
-    bot = f" Review bot: {delivery.bot}." if delivery.bot else ""
-    return (
-        f"{delivery_line(delivery.model_dump())} ({source}): {shape}.{bot} "
-        "Do not push: the consolidator pushes."
-    )
+    bot = [f"- Review bot: {delivery.bot}."] if delivery.bot else []
+    return [f"- {delivery_line(delivery.model_dump())} ({source}).", f"- {shape}", *bot, "- Do not push: the consolidator pushes."]
 
 
 def pr_refs(text: str) -> dict[tuple[str, int], tuple[str, int]]:
@@ -576,7 +578,7 @@ class CoderCriterion(ReportModel):
     id: str
     command: str
     output: str
-    passed: bool = Field(alias="pass")
+    passed: bool | Literal["pending user"] = Field(alias="pass")
 
 
 class RedRun(ReportModel):
@@ -652,7 +654,7 @@ class CoderSubmission(CoderFields):
 
 class ReviewerCriterion(ReportModel):
     id: str
-    passed: bool = Field(alias="pass")
+    passed: bool | Literal["pending user"] = Field(alias="pass")
     evidence: str
 
 
@@ -1396,7 +1398,7 @@ def rehearse(
     full = resolve_slice(root, slice_id)
     block = slice_block(root, full)
     commands = [m.groups() for line in block if (m := AC_LINE.match(line))]
-    unparsed = [m[1] for line in block if (m := AC_ANY.match(line)) and not AC_LINE.match(line)]
+    unparsed = [m[1] for line in block if (m := AC_ANY.match(line)) and not AC_LINE.match(line) and not PENDING_AC.search(line)]
     if unparsed:
         raise CliError(f"{full} cannot be rehearsed:\n" + "\n".join(f"{ac}: does not parse as `AC<n>: `command` -> expected`" for ac in unparsed))
     if not commands:
@@ -1937,8 +1939,12 @@ def submission_errors(role: Role, data: Any, round_number: int) -> list[str]:
         ]
         if not report.head and not report.stop:
             errors.append("head: expected the commit to review; only a report with `stop` may omit it")
-    elif isinstance(report, ReviewerReport) and report.round != round_number:
-        errors = [f"round: expected {round_number}, the round of --round, got {report.round}"]
+    elif isinstance(report, ReviewerReport):
+        errors = [f"round: expected {round_number}, the round of --round, got {report.round}"] if report.round != round_number else []
+        if round_number == 1 and not report.probes:
+            errors.append("probes: round 1 needs one for each reader, guard, stored object and UI state the diff changes")
+        if report.verdict == "ship" and not (report.acceptance and all(a.passed for a in report.acceptance)):
+            errors.append("verdict: expected `fix` when a criterion fails or none is listed")
     return errors + empty_text_errors(role, data)
 
 
@@ -1951,6 +1957,31 @@ def empty_text_errors(role: Role, data: dict[str, Any]) -> list[str]:
     ]
     name, keys = ("decisions", ("chosen", "over", "why", "revert")) if role == Role.CODER else ("findings", ("title", "location"))
     return errors + [f"{name}[{i}].{key}: expected non-empty text" for i, item in enumerate(data[name]) for key in keys if not item[key]]
+
+
+def loop_errors(loop: Path, slice_id: str, role: Role, data: dict[str, Any]) -> list[str]:
+    """What only the loop can tell: which criteria the plan leaves to the user, and where the slice started."""
+    errors = []
+    pending = [(i, a["id"]) for i, a in enumerate(data["acceptance"]) if a["pass"] == PENDING]
+    if pending:
+        block = slice_block(loop, slice_id) if slice_id in plan_slices(loop) else []
+        left = {m[1] for line in block if (m := AC_ANY.match(line)) and PENDING_AC.search(line)}
+        errors += [f"acceptance[{i}].pass: {name} is not `-> {PENDING}` in plan.md; run it and give true or false" for i, name in pending if name not in left]
+    head = data.get("head") if role == Role.CODER else None
+    start = read_json(base_file(loop, slice_id))
+    if head and start:
+        done = subprocess.run(["git", "-C", start["worktree"], "merge-base", "--is-ancestor", start["base"], head], capture_output=True, text=True, check=False)
+        if done.returncode == 1:
+            errors.append(f"head: {head} does not descend from the base {start['base']} of the brief")
+        elif done.returncode:
+            reason = (done.stderr.strip().splitlines() or ["no error output"])[0]
+            errors.append(f"head: git could not compare {head} with the base {start['base']} in {start['worktree']} ({reason})")
+    return errors
+
+
+def base_file(loop: Path, slice_id: str) -> Path:
+    """Where `brief` keeps the base and the worktree of a slice's coder, for `submit` to check the head against."""
+    return loop / "scratch" / slice_id / "base.json"
 
 
 def report_slice(loop: Path, token: str) -> str:
@@ -1996,7 +2027,7 @@ def hand_in(loop: Path, slice_token: str, role: Role, round_number: int, text: s
         data = json.loads(text)
     except json.JSONDecodeError as error:
         raise CliError(f"the report is not JSON ({error.msg}, line {error.lineno}); pass the JSON object alone") from None
-    if errors := submission_errors(role, data, round_number):
+    if errors := submission_errors(role, data, round_number) or loop_errors(loop, slice_id, role, data):
         raise CliError(f"the {role} report is refused, nothing was written:\n  " + "\n  ".join(errors))
     path = report_path(loop, slice_id, role, round_number)
     items = data_records(data, role, None, round_number)
@@ -2062,65 +2093,187 @@ def schema(role: Annotated[Role, typer.Argument()]) -> None:
     print(json.dumps(report_schema(SUBMISSIONS[role]), indent=2, sort_keys=True, ensure_ascii=False))
 
 
-def locked_decisions(loop: Path) -> str:
-    """The `Locked decisions` paragraph or section of plan.md, verbatim."""
+def locked_decisions(loop: Path) -> list[str]:
+    """The lines of the `Locked decisions` paragraph or section of plan.md, without its title."""
     lines = (loop / "plan.md").read_text().splitlines()
     for start, line in enumerate(lines):
         if found := LOCKED.match(line):
             ends = ("#",) if found[1].startswith("#") else ("#", "**")
             end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith(ends)), len(lines))
-            return "\n".join(lines[start:end]).rstrip()
-    return "None in plan.md."
+            first = re.sub(r"^(#{2,3} |\*\*)Locked decisions[^:*]*:?(\*\*)?:?\s*", "", line)
+            return "\n".join([first, *lines[start + 1 : end]]).strip().splitlines()
+    return []
 
 
-def brief_text(loop: Path, slice_token: str, role: Role, round_number: int, worktree: Path, base: str | None, head: str | None) -> str:
+def user_decisions(loop: Path) -> list[str]:
+    """The choices of the user that no later one of theirs revises."""
+    mine = [r for r in read_log(loop) if r["kind"] == "decided" and r["by"] == "user"]
+    revised = {r.get("revises") for r in mine}
+    return [f"- {r['id']}: {r['chosen']} (over: {r['over']})" for r in mine if r["id"] not in revised]
+
+
+def slice_fields(block: list[str]) -> dict[str, tuple[str, list[str]]]:
+    """Name -> (text on its line, lines under it) of each `- **Name:**` of a slice block; "" holds what comes before."""
+    fields: dict[str, tuple[str, list[str]]] = {"": ("", [])}
+    name = ""
+    for line in block[1:]:
+        if found := PLAN_FIELD.match(line):
+            name = found[1]
+            fields[name] = (found[2], [])
+        else:
+            fields[name][1].append(line)
+    for key, (first, under) in fields.items():
+        body = textwrap.dedent("\n".join(under)).strip("\n")
+        fields[key] = (first, body.splitlines())
+    return fields
+
+
+def plan_errors(slice_id: str, block: list[str]) -> list[str]:
+    first, under = slice_fields(block).get("Goal", ("", []))
+    words = len(" ".join([first, *under]).split())
+    errors = [f"the goal of {slice_id} has {words} words; a goal is at most {GOAL_WORDS} words"] if words > GOAL_WORDS else []
+    return errors + [
+        f"{m[1]} has no command: write it as `{m[1]}: `command` -> expected`, or end it with `-> {PENDING}`"
+        for line in block
+        if (m := AC_ANY.match(line)) and not AC_LINE.match(line) and not PENDING_AC.search(line)
+    ]
+
+
+def section(title: str, *lines: str) -> str:
+    return "\n".join([title, "", *lines])
+
+
+def sentences(text: str) -> list[str]:
+    return [sentence for sentence in re.split(r"(?<=[.!?])\s+(?=[A-Z`])", text) if sentence]
+
+
+def finding_sections(findings: list[dict[str, Any]]) -> list[str]:
+    found = []
+    for f in findings:
+        fix = sentences(f["fix"])
+        fixes = [f"- Fix: {f['fix']}"] if len(fix) < 2 else ["- Fix:", *(f"  - {sentence}" for sentence in fix)]
+        found.append(section(f"### {f['n']:g} [{f['severity']}] {f['title']}", f"- Where: {f['location']}", f"- Problem: {f['problem']}", *fixes))
+    return found
+
+
+def newest_review(loop: Path, slice_id: str, below: int) -> tuple[int, str, list[dict[str, Any]]]:
+    for number in range(below - 1, 0, -1):
+        path = report_path(loop, slice_id, Role.REVIEWER, number)
+        if path.is_file():
+            report = read_report(path)
+            if not isinstance(report.get("findings"), list):
+                raise CliError(f"{path} is corrupt: it holds no findings; restore or delete it")
+            return number, report.get("verdict", ""), report["findings"]
+    rounds = f"round 1 to {below - 1}" if below > 2 else "round 1"
+    raise CliError(f"no reviewer report of {rounds} in {loop / 'reports'}; hand it in with `slices submit` first")
+
+
+@dataclass
+class Brief:
+    loop: Path
+    slice_id: str
+    role: Role
+    round_number: int
+    worktree: Path
+    base: str | None = None
+    head: str | None = None
+    branch: str | None = None
+    register: Path | None = None
+    old_plan: bool = False
+
+
+def brief_text(ask: Brief) -> str:
+    loop, role, round_number = ask.loop, ask.role, ask.round_number
     if not loop.is_dir():
         raise CliError(f"no loop folder {loop}")
-    slice_id = report_slice(loop, slice_token)
-    block = "\n".join(slice_block(loop, slice_id)).rstrip()
-    if not any(AC_ANY.match(line) for line in block.splitlines()):
+    slice_id = report_slice(loop, ask.slice_id)
+    block = slice_block(loop, slice_id)
+    if not any(AC_ANY.match(line) for line in block):
         raise CliError(f"the {slice_id} block of plan.md has no acceptance criteria (`- AC1: ...` lines); write them first")
-    findings = None
-    if round_number > 1:
-        previous = report_path(loop, slice_id, Role.REVIEWER, round_number - 1)
-        if not previous.is_file():
-            raise CliError(f"no reviewer report of round {round_number - 1} at {previous}; hand it in with `slices submit` first")
-        findings = read_report(previous).get("findings")
-        if not isinstance(findings, list):
-            raise CliError(f"{previous} is corrupt: it holds no findings; restore or delete it")
+    if not ask.old_plan and (errors := plan_errors(slice_id, block)):
+        raise CliError("; ".join(errors) + ". For a plan written before this rule, pass --old-plan")
+    fields = slice_fields(block)
+    review = newest_review(loop, slice_id, round_number) if round_number > 1 else None
     folder = loop / "scratch" / slice_id / f"{role}-r{round_number}"
     command = submit_command(loop, slice_id, role, round_number, folder / "report.json")
-    coded = []
+
+    places = [f"- Role: {role}, round {round_number}", f"- Loop folder: {loop}", f"- Worktree: {ask.worktree}"]
+    places += [f"- {label} commit: {sha}" for label, sha in (("Base", ask.base), ("Head", ask.head)) if sha]
+    parts = [f'Slice {slice_id} of epic "{loop.name}"', "\n".join([*places, f"- Scratch folder: {folder}"])]
+
+    def whole(name: str) -> list[str]:
+        first, under = fields.get(name, ("", []))
+        return [line for line in [first, *under] if line]
+
+    if goal := whole("Goal"):
+        parts.append(section("## Goal", *goal))
+    first, under = fields.get("Constraints", ("", []))
+    constraints = [f"- {sentence}" for sentence in sentences(first)] + under
+    if outside := whole("Out of scope"):
+        constraints.append("- Out of scope: " + "\n  ".join(outside))
+    if locked := locked_decisions(loop):
+        constraints += ["", "### Locked decisions", "", *locked]
+    if decided := user_decisions(loop):
+        constraints += ["", "### Decisions of the user", "", *decided]
+    parts.append(section("## Constraints", *(constraints or ["- None in plan.md."])))
+    parts.append(section("## Delivery", *delivery_rule(loop)))
+
+    passed = bool(review) and review[1] == "ship"
+    if review and not (passed and role == Role.CODER):
+        parts.append(f"## Findings of the review of round {review[0]}")
+        parts += finding_sections(review[2]) or ["None."]
     if role == Role.REVIEWER:
         report = report_path(loop, slice_id, Role.CODER, round_number)
-        coded = ["## Coder report", f"Read {report}." if report.is_file() else f"No coder report was handed in for round {round_number}."]
-    ties = f"set `round` to {round_number} and `sha` to the commit you reviewed" if role == Role.REVIEWER else "set `head` to the commit you report, unless you fill `stop`"
-    parts = [
-        "\n".join(
-            [
-                f'Slice {slice_id} of epic "{loop.name}"',
-                f"Loop folder: {loop}",
-                f"Role: {role}, round {round_number}",
-                f"Worktree: {worktree}",
-                *([f"Base commit: {base}"] if base else []),
-                *([f"Head commit: {head}"] if head else []),
-                f"Scratch folder: {folder} (write every script and scratch file there)",
-            ]
-        ),
-        "## Slice, verbatim from plan.md",
-        block,
-        "## Locked decisions",
-        locked_decisions(loop),
-        "## Delivery",
-        delivery_rule(loop),
-        *([f"## Open findings of round {round_number - 1}", json.dumps(findings, indent=2, ensure_ascii=False)] if findings is not None else []),
-        *coded,
-        "## Report",
-        f"In the report, {ties}.",
-        f"Write your report as JSON to {folder / 'report.json'}, in the format of {SCHEMAS / f'{role}.json'}. Then hand it in; a refusal names each field to fix:",
-        f"    {command}",
-    ]
+        link = f"[{report.name}]({report})" if report.is_file() else f"No coder report was handed in for round {round_number}."
+        parts.append(section("## Coder report", link))
+
+    others = [name for name in fields if name not in ("", "Goal", "Constraints", "Out of scope", "Acceptance", "Linear", "Merge")]
+    notes = [f"- {name}: {fields[name][0]}" for name in others if not fields[name][1]]
+    longer = [section(f"### {name}", *whole(name)) for name in others if fields[name][1]]
+    if notes or longer or whole(""):
+        parts.append(section("## Plan notes", *whole(""), *notes))
+        parts += longer
+
+    left = [m[1] for line in block if (m := AC_ANY.match(line)) and PENDING_AC.search(line)]
+    steps = []
+    if role == Role.CODER:
+        branch = ask.branch or f"slices/{loop.name}-{slice_id}"
+        if ask.base:
+            steps.append(f"Work on branch `{branch}`: run `git switch -c {branch} {ask.base}`, or `git switch {branch}` when it exists.")
+        else:
+            steps.append(f"Commit on branch `{branch}`: run `git switch {branch}`, or `git switch -c {branch}` when it does not exist.")
+        if ask.register:
+            steps.append(
+                "Before you change code, append the output of `git rev-parse --show-toplevel` as one line to `slices-children` "
+                f"in the folder that `git -C {shlex.quote(str(ask.register))} rev-parse --absolute-git-dir` prints. If that write is refused, say so in your signals and go on."
+            )
+        if passed:
+            steps.append(f"The review of round {review[0]} passed, so its findings are not work. Fix the comments that came with this brief.")
+        elif review:
+            steps.append("Fix every finding above.")
+    else:
+        if ask.base and ask.head:
+            steps.append(f"Review `git diff {ask.base}..{ask.head}` in {ask.worktree}.")
+        if review:
+            steps.append("Check that each finding above is fixed.")
+    steps += [f"Give {name} the result `{PENDING}`: only the user answers it." for name in left]
+    if role == Role.CODER:
+        steps.append("In the report, set `head` to the commit you report, unless you fill `stop`.")
+    else:
+        steps.append(f"In the report, set `round` to {round_number} and `sha` to the commit you reviewed.")
+    steps.append(f"Write the report as JSON to {folder / 'report.json'}, in the format of {SCHEMAS / f'{role}.json'}.")
+    steps.append("Hand it in with the command below.")
+    parts.append(section("## Steps", *(f"{i}. {step}" for i, step in enumerate(steps, 1)), "", "```sh", command, "```"))
+
+    first, under = fields.get("Acceptance", ("", []))
+    checks = [re.sub(r"^- (?=AC\d)", "- [ ] ", line) if line.startswith("- AC") else f"  {line}" for line in under if line]
+    parts.append(section("## Done when", *([f"- [ ] {first}"] if first else []), *checks, "- [ ] `submit` printed where it stored the report."))
+
     folder.mkdir(parents=True, exist_ok=True)
+    if role == Role.CODER:
+        kept = read_json(base_file(loop, slice_id)) or {}
+        if base := ask.base or kept.get("base"):
+            base_file(loop, slice_id).write_text(json.dumps({"base": base, "worktree": str(ask.worktree)}))
     return "\n\n".join(parts)
 
 
@@ -2131,12 +2284,16 @@ def brief(
     role: Annotated[Role, typer.Option("--role")],
     round_number: Annotated[int, typer.Option("--round", min=1)],
     worktree: Annotated[Path, typer.Option("--worktree", help="Where the agent works")],
-    base: Annotated[str | None, typer.Option("--base", help="Commit the slice starts from")] = None,
+    base: Annotated[str | None, typer.Option("--base", help="Commit the slice starts from; `submit` checks the head descends from it")] = None,
     head: Annotated[str | None, typer.Option("--head", help="Commit to review")] = None,
+    branch: Annotated[str | None, typer.Option("--branch", help="Branch the coder commits on; slices/<epic>-<id> by default")] = None,
+    register: Annotated[Path | None, typer.Option("--register", help="Checkout whose git dir lists the coder's worktree for teardown")] = None,
+    old_plan: Annotated[bool, typer.Option("--old-plan", help="Skip the goal length and command checks, for a plan written before them")] = False,
 ) -> None:
-    """Print the brief of one agent: the plan block, locked decisions, places, open findings and the submit command."""
+    """Print the brief of one agent, in Markdown: goal, constraints, findings, steps and acceptance."""
     try:
-        print(brief_text(loop.expanduser().absolute(), slice_id, role, round_number, worktree.expanduser().absolute(), base, head))
+        ask = Brief(loop.expanduser().absolute(), slice_id, role, round_number, worktree.expanduser().absolute(), base, head, branch, register, old_plan)
+        print(brief_text(ask))
     except CliError as error:
         raise Refused(str(error)) from None
 

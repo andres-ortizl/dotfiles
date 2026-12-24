@@ -5,6 +5,7 @@ import os
 import subprocess
 from pathlib import Path
 
+import pytest
 from conftest import SLICES
 from test_log import make_loop, records, slices
 
@@ -334,3 +335,30 @@ def test_a_plan_review_without_a_sha_keeps_each_signal_as_its_own_record(tmp_pat
         ("signal", "two"),
         ("signal", "three"),
     ]
+
+
+def stored(loop, name):
+    (loop / "reports").mkdir(exist_ok=True)
+    (loop / "reports" / name).write_text("{}")
+
+
+@pytest.mark.parametrize(
+    ("prompt", "name"),
+    [
+        (BRIEF + "- Role: coder, round 2\n", "S12-other-thing-coder-r2.json"),
+        (
+            BRIEF + "slices submit x S12 --role coder --round 2 r.json\n",
+            "S12-other-thing-coder-r2.json",
+        ),
+    ],
+)
+def test_the_hook_skips_a_round_already_handed_in(tmp_path, prompt, name):
+    loop = epic(tmp_path)
+    text = "Signals: [repo] already recorded by submit\n"
+    stored(loop, name.replace("-r2", "-r1"))
+    hook(tmp_path, prompt, text, agent="coder")
+    assert len(records(loop)) == 1, "another round does not count"
+    (loop / "log.jsonl").unlink()
+    stored(loop, name)
+    done = hook(tmp_path, prompt, text, agent="coder")
+    assert done.returncode == 0 and not (loop / "log.jsonl").exists(), done.stderr
