@@ -344,6 +344,7 @@ def test_the_hook_refuses_a_report_neither_handed_in_nor_with_a_json_block(
     loop = epic(tmp_path)
     done = hook(tmp_path, BRIEF, "Verdict: ship\nSignals: [repo] kept\n", agent=agent)
     assert done.returncode == 2 and "json block" in done.stderr, done.stderr
+    assert "If this was not a coding or review round, ignore this." in done.stderr
     assert [r["text"] for r in records(loop)] == ["kept"]
 
 

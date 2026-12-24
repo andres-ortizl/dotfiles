@@ -2156,10 +2156,17 @@ def slice_fields(block: list[str]) -> dict[str, tuple[str, list[str]]]:
     return fields
 
 
+def says_nothing(first: str, under: list[str]) -> bool:
+    """A plan field left empty or written as `none`."""
+    return not any(under) and first.strip().lower().rstrip(".") in ("", "none")
+
+
 def plan_errors(slice_id: str, block: list[str]) -> list[str]:
     first, under = slice_fields(block).get("Goal", ("", []))
     words = len(" ".join([first, *under]).split())
     errors = [f"the goal of {slice_id} has {words} words; a goal is at most {GOAL_WORDS} words"] if words > GOAL_WORDS else []
+    if says_nothing(first, under):
+        errors.append(f"{slice_id} has no goal: write it as `- **Goal:** <one sentence>`")
     return errors + [
         f"{m[1]} has no command: write it as `{m[1]}: `command` -> expected`, or end it with `-> {PENDING}`"
         for line in block
@@ -2223,12 +2230,12 @@ def brief_text(ask: Brief) -> str:
         raise CliError(f"the {slice_id} block of plan.md has no acceptance criteria (`- AC1: ...` lines); write them first")
     if not ask.old_plan and (errors := plan_errors(slice_id, block)):
         raise CliError("; ".join(errors) + ". For a plan written before this rule, pass --old-plan")
-    fields = slice_fields(block)
+    fields = {name: value for name, value in slice_fields(block).items() if not says_nothing(*value)}
     review = newest_review(loop, slice_id, round_number) if round_number > 1 else None
     folder = loop / "scratch" / slice_id / f"{role}-r{round_number}"
     command = submit_command(loop, slice_id, role, round_number, folder / "report.json")
 
-    parts = [f'# {slice_id}: {plan_slices(loop)[slice_id]}\nSlice {slice_id} of epic "{loop.name}"\n{role}, round {round_number}']
+    parts = [f'# {plan_slices(loop)[slice_id]}\nSlice {slice_id} of epic "{loop.name}"\n{role}, round {round_number}']
 
     def whole(name: str) -> list[str]:
         first, under = fields.get(name, ("", []))
@@ -2250,15 +2257,18 @@ def brief_text(ask: Brief) -> str:
 
     passed = bool(review) and review[1] == "ship"
     if review and not (passed and role == Role.CODER):
-        parts.append("## Findings to fix")
+        parts.append(f"## Findings to {'fix' if role == Role.CODER else 'check'} (review of round {review[0]})")
         parts += finding_sections(review[2]) or ["None."]
     if role == Role.CODER and round_number == 1:
         if design := whole("Design"):
             parts.append(section("## Design", *design))
-        printed = ("", "Goal", "Constraints", "Out of scope", "Design", "Acceptance")
+        # Merge and Linear are for the supervisor.
+        printed = ("", "Goal", "Constraints", "Out of scope", "Design", "Acceptance", "Linear", "Merge")
         rest = [name for name in fields if name not in printed and not name.lower().startswith(CHECKS)]
-        if notes := [line for name in rest for line in (f"- {name}: {fields[name][0]}".rstrip(), *(f"  {under}" for under in fields[name][1] if under))]:
-            parts.append(section("## Also in the plan", *notes))
+        notes = [line for name in rest for line in (f"- {name}: {fields[name][0]}".rstrip(), *(f"  {under}" for under in fields[name][1] if under))]
+        before = whole("")
+        if before or notes:
+            parts.append(section("## Also in the plan", *before, *([""] if before and notes else []), *notes))
     else:
         parts.append(section("## Design", f"[plan.md]({loop / 'plan.md'}), the `{slice_id}` block."))
 
@@ -2281,7 +2291,7 @@ def brief_text(ask: Brief) -> str:
         else:
             steps.append("Implement the goal, test first.")
         if round_number > 1:
-            steps.append("Prove every criterion again after your fixes.")
+            steps.append("Run each AC command again after your fixes.")
     else:
         what = "`git diff <base>..<head>`" if ask.base and ask.head else "the diff of the slice"
         steps.append(f"Review {what} in the worktree.")
@@ -2304,7 +2314,8 @@ def brief_text(ask: Brief) -> str:
     checks += [re.sub(r"^- (?=AC\d)", "- [ ] ", line) if line.startswith("- AC") else f"  {line}" for line in under if line]
     for name, (first, under) in fields.items():
         if name.lower().startswith(CHECKS):
-            checks.append(f"- [ ] {name}: {first}".rstrip())
+            once = " (run it once; ask before you repeat it)" if name.lower().startswith("paid") else ""
+            checks.append(f"- [ ] {name}{once}: {first}".rstrip())
             checks += [f"  {line}" for line in under if line]
     parts.append(section("## Done when", *checks, "- [ ] `submit` printed where it stored the report."))
 

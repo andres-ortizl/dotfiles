@@ -117,6 +117,7 @@ def main() -> None:
             refuse(
                 f"slices hook: the {agent} did not run `slices submit` and gave no json block, so only its Signals: lines were saved.\n"
                 f"Ask it for the json block, then run `slices ingest {loop} <file> --slice {slice_id[1]} --role {agent}`."
+                " If this was not a coding or review round, ignore this."
             )
         return
     refusal = done.stderr.strip()

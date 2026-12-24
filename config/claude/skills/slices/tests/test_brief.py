@@ -53,7 +53,7 @@ def test_the_brief_holds_the_block_the_decisions_the_places_and_the_command(tmp_
     assert done.returncode == 0, done.stderr
     out = done.stdout
     assert out.startswith(
-        '# S1-first-thing: First thing\nSlice S1-first-thing of epic "epic"\nreviewer, round 1\n\n'
+        '# First thing\nSlice S1-first-thing of epic "epic"\nreviewer, round 1\n\n'
     )
     scratch = loop / "scratch" / "S1-first-thing" / "reviewer-r1"
     assert scratch.is_dir()
@@ -165,12 +165,18 @@ def test_a_brief_is_markdown_with_headings_and_no_json(tmp_path, role, round_num
     assert done.returncode == 0, done.stderr
     out = done.stdout
     assert out.startswith(
-        f'# S1-first-thing: First thing\nSlice S1-first-thing of epic "epic"\n{role}, round {round_number}\n\n'
+        f'# First thing\nSlice S1-first-thing of epic "epic"\n{role}, round {round_number}\n\n'
     )
     wanted = [
         "## Goal",
         "## Constraints",
-        *(["## Findings to fix"] if round_number == 2 else []),
+        *(
+            [
+                f"## Findings to {'fix' if role == 'coder' else 'check'} (review of round 1)"
+            ]
+            if round_number == 2
+            else []
+        ),
         "## Design",
         "## Steps",
         "## Done when",
@@ -201,7 +207,10 @@ def test_the_brief_takes_the_newest_review_below_its_round(tmp_path):
     fix_review(loop, 1)
     done = brief(loop, "coder", 3)
     assert done.returncode == 0, done.stderr
-    assert "## Findings to fix" in done.stdout and "lost write" in done.stdout
+    assert (
+        "## Findings to fix (review of round 1)" in done.stdout
+        and "lost write" in done.stdout
+    )
 
 
 def test_a_review_that_passed_gives_the_coder_no_findings(tmp_path):
@@ -467,7 +476,10 @@ def test_the_design_is_printed_in_round_one_and_linked_after_it(tmp_path):
 def test_done_when_holds_the_paid_check_and_the_checks_by_hand(tmp_path):
     out = brief(ruled(tmp_path, NOTED)).stdout
     done = out.split("## Done when\n\n")[1].split("\n\n## ")[0]
-    assert "- [ ] Paid check, at most 12 USD: six changes." in done, done
+    assert (
+        "- [ ] Paid check, at most 12 USD (run it once; ask before you repeat it): six changes."
+        in done
+    ), done
     assert "- [ ] Checked by hand:\n  - open the page" in done, done
 
 
@@ -517,7 +529,7 @@ AGENTS = Path(__file__).resolve().parents[3] / "agents"
         ("coder", 1, "cannot start from the base"),
         ("coder", 1, "chdir to an absolute path"),
         ("reviewer", 1, "chdir to an absolute path"),
-        ("coder", 2, "Prove every criterion again"),
+        ("coder", 2, "Run each AC command again"),
     ],
 )
 def test_each_rule_of_the_wave_is_said_once_in_the_brief_or_the_agent_file(
@@ -594,5 +606,63 @@ def test_the_first_coder_brief_keeps_the_other_fields_of_the_plan(tmp_path):
     out = brief(loop, "coder", 1).stdout
     notes = "## Also in the plan\n\n- Touches: `a.py`,\n  its tests.\n\n## Steps"
     assert notes in out, out
-    assert "- [ ] Paid check, 2 USD: run it." in out
+    assert (
+        "- [ ] Paid check, 2 USD (run it once; ask before you repeat it): run it."
+        in out
+    )
     assert "## Also in the plan" not in brief(loop, "coder", 2).stdout
+
+
+def test_a_fix_round_repeats_the_commands_and_not_the_paid_check(tmp_path):
+    loop = ruled(tmp_path, NOTED)
+    fix_review(loop)
+    out = brief(loop, "coder", 2).stdout
+    assert "Run each AC command again after your fixes." in steps(out), out
+    assert "every criterion" not in out, out
+    assert (
+        "Paid check, at most 12 USD (run it once; ask before you repeat it)" in out
+    ), out
+    assert "Checked by hand (" not in out, out
+
+
+def test_the_text_before_the_first_field_is_printed(tmp_path):
+    loop = ruled(
+        tmp_path,
+        RULED.replace(
+            "First thing\n", "First thing\n\nA dated note of the user.\n\n", 1
+        ),
+    )
+    out = brief(loop).stdout
+    assert "## Also in the plan\n\nA dated note of the user.\n" in out, out
+
+
+def test_a_slice_with_no_goal_is_refused_unless_the_plan_is_old(tmp_path):
+    block = RULED.replace("- **Goal:** it works.", "**Goal.** It works.")
+    loop = ruled(tmp_path, block)
+    done = brief(loop)
+    assert (
+        done.returncode == 2
+        and "- **Goal:**" in done.stderr
+        and "--old-plan" in done.stderr
+    ), done.stderr
+    old = brief(loop, "coder", 1, "S1", "--old-plan")
+    assert old.returncode == 0 and "**Goal.** It works." in old.stdout, old.stderr
+
+
+def test_fields_with_nothing_to_say_are_left_out(tmp_path):
+    block = RULED.replace(
+        "it works.\n- **Constraints:** Reports stay JSON. Do not push.\n",
+        "it works.\n- **Constraints:** none\n",
+    ).replace(
+        "- **Acceptance:**",
+        "- **Packs:** none\n- **Depends on:** None.\n- **Claims:**\n- **Linear:** ABC-1\n- **Merge:** manual\n- **Ends in:** a local change\n- **Acceptance:**",
+    )
+    out = brief(ruled(tmp_path, block)).stdout
+    for name in ("Packs", "Depends on", "Claims", "Linear", "Merge", "- none"):
+        assert name not in out, (name, out)
+    assert "- Ends in: a local change" in out, out
+
+
+def test_the_brief_names_the_slice_id_once_at_its_head(tmp_path):
+    head = brief(ruled(tmp_path)).stdout.split("\n\n")[0]
+    assert head.count("S1-first-thing") == 1, head

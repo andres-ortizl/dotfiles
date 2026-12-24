@@ -390,7 +390,7 @@ def test_a_reviewer_sha_that_is_no_commit_is_refused(tmp_path, sha):
 def test_a_corrupt_stored_report_is_refused_by_name(tmp_path, content):
     loop = make_loop(tmp_path)
     (loop / "plan.md").write_text(
-        "### S1-first-thing: a\n- **Acceptance:**\n  - AC1: `true` -> pass\n"
+        "### S1-first-thing: a\n- **Goal:** it works.\n- **Acceptance:**\n  - AC1: `true` -> pass\n"
     )
     stored = loop / "reports" / "S1-first-thing-reviewer-r1.json"
     stored.parent.mkdir()
