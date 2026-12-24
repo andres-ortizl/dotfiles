@@ -1,4 +1,4 @@
-"""`profiles/<repo>/profile.toml` says how a repository ships; `brief`, `row` and `status` apply it."""
+"""`profiles/<repo>/profile.toml` says how a repository ships; `row` and `status` apply it."""
 
 import json
 import os
@@ -46,32 +46,16 @@ class Repo:
             env=self.env,
         )
 
-    def brief(self):
-        return self.slices(
-            "brief", self.loop, "S1", "--role", "coder", "--round", 1,
-            "--worktree", "/w/tree",
-        )  # fmt: skip
+    def status(self):
+        return self.slices("status", self.loop, "--json")
+
+    def delivery(self):
+        done = self.status()
+        assert done.returncode == 0, done.stderr
+        return json.loads(done.stdout)["delivery"]
 
     def pr(self, key, value):
         return self.slices("row", self.loop / "loop.md", "Slices", key, "PR", value)
-
-
-@pytest.mark.parametrize(
-    ("profile", "words"),
-    [
-        (None, ["stack", "at most 10 PRs", "no "]),
-        (STACK, ["stack", "at most 2 PRs", "greptile"]),
-        ('[delivery]\nmode = "stack"\n', ["stack", "at most 10 PRs"]),
-        (SINGLE, ["single", "one small CI machine", "kody"]),
-    ],
-)
-def test_the_brief_prints_the_delivery_rule(tmp_path, profile, words):
-    repo = Repo(tmp_path, profile)
-    done = repo.brief()
-    assert done.returncode == 0, done.stderr
-    rule = done.stdout.split("## Delivery\n\n")[1].split("\n\n")[0]
-    for word in [*words, str(repo.profile), "Do not push"]:
-        assert word in rule, (word, rule)
 
 
 @pytest.mark.parametrize(
@@ -89,7 +73,6 @@ def test_the_brief_prints_the_delivery_rule(tmp_path, profile, words):
 def test_a_profile_the_tool_does_not_take_is_refused_by_name(tmp_path, profile, name):
     repo = Repo(tmp_path, profile)
     for done, code in (
-        (repo.brief(), 2),
         (repo.pr("S1", url(1)), 1),
         (repo.slices("status", repo.loop), 1),
     ):
@@ -249,9 +232,11 @@ def test_a_profile_claims_the_artifacts_folders_it_lists(tmp_path):
     repo = Repo(tmp_path)
     repo.profile.parent.rmdir()
     path = claim(repo, "other-name", "myrepo")
-    done = repo.brief()
-    assert done.returncode == 0, done.stderr
-    assert "single PR" in done.stdout and str(path) in done.stdout
+    (repo.loop / "loop.md").write_text(TABLE)
+    assert repo.delivery()["mode"] == "single"
+    assert repo.pr("S1", url(1)).returncode == 0
+    refused = repo.pr("S2", url(2))
+    assert refused.returncode == 1 and str(path) in refused.stderr, refused.stderr
 
 
 @pytest.mark.parametrize("own", [True, False])
@@ -261,8 +246,8 @@ def test_two_profiles_that_claim_one_name_are_refused(tmp_path, own):
         repo.profile.parent.rmdir()
         claim(repo, "first", "myrepo")
     claim(repo, "second", "myrepo")
-    done = repo.brief()
-    assert done.returncode == 2, done.stdout
+    done = repo.status()
+    assert done.returncode == 1, done.stdout
     for name in ("myrepo" if own else "first", "second"):
         assert str(repo.profile.parent.parent / name) in done.stderr, done.stderr
 
@@ -275,22 +260,19 @@ def slices_here(*args):
 
 
 @pytest.mark.parametrize(
-    ("folder", "name", "words"),
+    ("folder", "delivery"),
     [
-        ("anyformat-backend", "anyformat", ["stack", "at most 10 PRs", "greptile"]),
-        ("woolwatch", "woolwatch", ["single", "one small CI machine", "kody"]),
+        ("anyformat-backend", {"mode": "stack", "max_prs": 10, "bot": "greptile"}),
+        ("woolwatch", {"mode": "single", "bot": "kody"}),
     ],
 )
-def test_the_profiles_of_this_repository(tmp_path, folder, name, words):
+def test_the_profiles_of_this_repository(tmp_path, folder, delivery):
     loop = make_loop(tmp_path / folder / "loops" / "epic")
-    (loop / "plan.md").write_text(PLAN)
-    done = slices_here(
-        "brief", loop, "S1", "--role", "coder", "--round", 1, "--worktree", "/w"
-    )
+    (loop / "loop.md").write_text(TABLE)
+    done = slices_here("status", loop, "--json")
     assert done.returncode == 0, done.stderr
-    rule = done.stdout.split("## Delivery\n\n")[1].split("\n\n")[0]
-    for word in [*words, f"profiles/{name}/profile.toml"]:
-        assert word in rule, (word, rule)
+    read = json.loads(done.stdout)["delivery"]
+    assert {key: read[key] for key in delivery} == delivery, read
 
 
 def test_anyformat_loops_get_the_immutable_paths_of_their_profile(tmp_path):
@@ -329,14 +311,14 @@ def test_a_broken_profile_leaves_the_loops_others_claim(tmp_path, claimed_by):
         repo.profile.parent.rmdir()
         claim(repo, "other-name", "myrepo")
     broken(repo)
+    assert repo.delivery()["mode"] == "single"
     done = repo.pr("S1", url(1))
     assert done.returncode == 0, done.stderr
-    assert "single PR" in repo.brief().stdout
 
 
 def test_a_broken_profile_stops_a_loop_no_profile_claims(tmp_path):
     repo = Repo(tmp_path)
     repo.profile.parent.rmdir()
     path = broken(repo)
-    done = repo.brief()
-    assert done.returncode == 2 and str(path) in done.stderr, done.stderr
+    done = repo.status()
+    assert done.returncode == 1 and str(path) in done.stderr, done.stderr

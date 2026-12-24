@@ -337,9 +337,95 @@ def test_a_plan_review_without_a_sha_keeps_each_signal_as_its_own_record(tmp_pat
     ]
 
 
-def stored(loop, name):
+@pytest.mark.parametrize("agent", ["coder", "reviewer"])
+def test_the_hook_refuses_a_report_neither_handed_in_nor_with_a_json_block(
+    tmp_path, agent
+):
+    loop = epic(tmp_path)
+    done = hook(tmp_path, BRIEF, "Verdict: ship\nSignals: [repo] kept\n", agent=agent)
+    assert done.returncode == 2 and "json block" in done.stderr, done.stderr
+    assert [r["text"] for r in records(loop)] == ["kept"]
+
+
+@pytest.mark.parametrize(
+    "place",
+    [
+        "- Scratch folder: ~/.artifacts/repo/loops/epic/scratch/S12/coder-r1",
+        "Run `slices brief ~/.artifacts/repo/loops/epic S12`.",
+    ],
+)
+def test_the_hook_takes_the_loop_of_the_brief_over_one_its_text_quotes(tmp_path, place):
+    loop = epic(tmp_path)
+    other = make_loop(tmp_path / ".artifacts" / "repo" / "loops" / "other")
+    prompt = f'Slice S12 of epic "epic"\nRead ~/.artifacts/repo/loops/other first.\n{place}\n'
+    hook(tmp_path, prompt, "Signals: [repo] x\n")
+    assert (
+        records(loop)[0]["slice"] == "S12-other-thing"
+        and not (other / "log.jsonl").exists()
+    )
+
+
+def stored_reports(loop, verdict, head):
+    stored(loop, "S1-first-thing-coder-r2.json", {**CODER, "head": "abc1234def"})
+    stored(loop, "S1-first-thing-reviewer-r2.json", {**REVIEWER, "verdict": "ship"})
+    paths = {
+        role: str(loop / "reports" / f"S1-first-thing-{role}-r2.json")
+        for role in ("coder", "reviewer")
+    }
+    item = {
+        "id": "S1-first-thing",
+        "status": "done",
+        "rounds": 2,
+        "verdict": verdict,
+        "head": head,
+        "reports": paths,
+    }
+    result = loop / "wave.json"
+    result.write_text(json.dumps({"epic": "e", "wave": 1, "slices": [item]}))
+    return slices("ingest", loop, "--wave", result)
+
+
+@pytest.mark.parametrize(
+    ("verdict", "head", "word"),
+    [("fix", "abc1234def", "verdict"), ("ship", "fff1234def", "head")],
+)
+def test_a_wave_receipt_that_differs_from_its_report_is_refused(
+    tmp_path, verdict, head, word
+):
+    loop = make_loop(tmp_path)
+    done = stored_reports(loop, verdict, head)
+    assert (
+        done.returncode and word in done.stderr and "S1-first-thing" in done.stderr
+    ), done.stderr
+    assert not (loop / "log.jsonl").exists()
+
+
+def test_a_wave_receipt_that_matches_its_reports_is_taken(tmp_path):
+    done = stored_reports(make_loop(tmp_path), "ship", "abc1234")
+    assert done.returncode == 0, done.stderr
+
+
+def test_a_wave_receipt_that_names_a_missing_report_is_refused(tmp_path):
+    loop = make_loop(tmp_path)
+    item = {
+        "id": "S1-first-thing",
+        "status": "done",
+        "rounds": 1,
+        "verdict": "ship",
+        "head": "abc1234",
+        "reports": {"reviewer": "/x/reports/S1-first-thing-reviewer-r1.json"},
+    }
+    result = loop / "wave.json"
+    result.write_text(json.dumps({"epic": "e", "wave": 1, "slices": [item]}))
+    done = slices("ingest", loop, "--wave", result)
+    assert done.returncode and "S1-first-thing-reviewer-r1.json" in done.stderr, (
+        done.stderr
+    )
+
+
+def stored(loop, name, data=None):
     (loop / "reports").mkdir(exist_ok=True)
-    (loop / "reports" / name).write_text("{}")
+    (loop / "reports" / name).write_text(json.dumps(data or {}))
 
 
 @pytest.mark.parametrize(
@@ -350,6 +436,7 @@ def stored(loop, name):
             BRIEF + "slices submit x S12 --role coder --round 2 r.json\n",
             "S12-other-thing-coder-r2.json",
         ),
+        (BRIEF + "coder, round 2\n", "S12-other-thing-coder-r2.json"),
     ],
 )
 def test_the_hook_skips_a_round_already_handed_in(tmp_path, prompt, name):

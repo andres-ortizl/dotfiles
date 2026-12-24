@@ -143,6 +143,11 @@ def test_a_slice_that_cannot_finish_says_why(receipts, status, word):
     assert result["status"] == status and word in result["reason"], result
 
 
+def test_a_slice_named_by_its_bare_id_takes_the_report_stored_under_its_full_id():
+    assert only(run_wave(wave_args(id="S1")))["status"] == "done"
+    assert only(run_wave(wave_args(id="S2")))["status"] == "blocked"
+
+
 def test_a_slice_with_no_rehearsal_record_is_refused():
     args = wave_args()
     del args["slices"][0]["rehearsal"]

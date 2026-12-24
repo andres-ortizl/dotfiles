@@ -250,17 +250,6 @@ def delivery_line(delivery: dict[str, Any]) -> str:
     return "single PR" if delivery["mode"] == "single" else f"stack, at most {delivery['max_prs']} PRs"
 
 
-def delivery_rule(loop: Path) -> list[str]:
-    delivery, source = read_delivery(loop)
-    shape = (
-        f"One PR with every slice of the epic ({delivery.reason}), pushed once every slice passed its local review."
-        if isinstance(delivery, SingleDelivery)
-        else "One PR per slice, pushed together as a `gh stack` once each of them passed its local review; a larger epic ships in successive stacks."
-    )
-    bot = [f"- Review bot: {delivery.bot}."] if delivery.bot else []
-    return [f"- {delivery_line(delivery.model_dump())} ({source}).", f"- {shape}", *bot, "- Do not push: the consolidator pushes."]
-
-
 def pr_refs(text: str) -> dict[tuple[str, int], tuple[str, int]]:
     """The PRs linked in a text, keyed without letter case as GitHub reads them, each with its first spelling."""
     found: dict[tuple[str, int], tuple[str, int]] = {}
@@ -1024,9 +1013,26 @@ def data_records(data: dict[str, Any], role: str, sha: str | None, round_number:
     return found + signal_records(data["signals"], role)
 
 
-def wave_records(result: dict[str, Any]) -> list[tuple[str, list[Pending]]]:
+def check_receipt(loop: Path, item: dict[str, Any]) -> None:
+    """The verdict and head a wave returned for a slice are those of the reports it names."""
+    for role, named in item.get("reports", {}).items():
+        path = loop / "reports" / Path(named).name
+        if not path.is_file():
+            raise CliError(f"{item['id']}: the wave result names {named}, which is not in {loop / 'reports'}; nothing was written")
+        # A blocked slice may name the report of an earlier round, which its head and verdict are not about.
+        if not path.name.endswith(f"-r{item.get('rounds')}.json"):
+            continue
+        key = "verdict" if role == "reviewer" else "head"
+        said, stored = item.get(key), read_report(path).get(key)
+        same = said == stored if key == "verdict" else bool(said and stored) and (said.startswith(stored) or stored.startswith(said))
+        if said and not same:
+            raise CliError(f"{item['id']}: the wave result has {key} {said!r} and {path} has {stored!r}; nothing was written. Correct the slice before you move it on")
+
+
+def wave_records(loop: Path, result: dict[str, Any]) -> list[tuple[str, list[Pending]]]:
     out = []
     for item in result["slices"]:
+        check_receipt(loop, item)
         found = decided_records(item.get("decisions", []), "coder") + signal_records(item.get("signals", []), "coder")
         if item.get("review") and (item.get("coded") or {}).get("head"):
             found.append(verdict_record(item["review"], item["coded"]["head"], item["rounds"]))
@@ -1054,7 +1060,7 @@ def ingest(
     """Write the records of an agent report (its json block, else its Signals: lines) or of a wave result."""
     root = loop.expanduser()
     if wave:
-        plan = wave_records(json.loads(wave.expanduser().read_text()))
+        plan = wave_records(root, json.loads(wave.expanduser().read_text()))
     elif report:
         text = sys.stdin.read() if report == "-" else Path(report).expanduser().read_text()
         plan = [(slice_id or "plan", report_records(text, role if role in ("coder", "reviewer") else "explorer", sha, round_number, signals_only))]
@@ -1959,20 +1965,26 @@ def empty_text_errors(role: Role, data: dict[str, Any]) -> list[str]:
     return errors + [f"{name}[{i}].{key}: expected non-empty text" for i, item in enumerate(data[name]) for key in keys if not item[key]]
 
 
-def loop_errors(loop: Path, slice_id: str, role: Role, data: dict[str, Any]) -> list[str]:
-    """What only the loop can tell: which criteria the plan leaves to the user, and where the slice started."""
-    errors = []
-    pending = [(i, a["id"]) for i, a in enumerate(data["acceptance"]) if a["pass"] == PENDING]
-    if pending:
-        block = slice_block(loop, slice_id) if slice_id in plan_slices(loop) else []
-        left = {m[1] for line in block if (m := AC_ANY.match(line)) and PENDING_AC.search(line)}
-        errors += [f"acceptance[{i}].pass: {name} is not `-> {PENDING}` in plan.md; run it and give true or false" for i, name in pending if name not in left]
+def loop_errors(loop: Path, slice_id: str, role: Role, data: dict[str, Any], round_number: int) -> list[str]:
+    """What only the loop can tell: the criteria of the plan, which of them are the user's, and where the slice started."""
+    block = slice_block(loop, slice_id) if slice_id in plan_slices(loop) else []
+    wanted = {m[1]: bool(PENDING_AC.search(line)) for line in block if (m := AC_ANY.match(line))}
+    errors = [
+        f"acceptance[{i}].pass: {a['id']} is not `-> {PENDING}` in plan.md; run it and give true or false"
+        for i, a in enumerate(data["acceptance"])
+        if a["pass"] == PENDING and not wanted.get(a["id"])
+    ]
+    if role == Role.REVIEWER and data["verdict"] == "ship":
+        given = {a["id"] for a in data["acceptance"]}
+        if missing := [name for name in wanted if name not in given]:
+            errors.append(f"acceptance: `ship` needs every criterion of plan.md; missing {', '.join(missing)}")
     head = data.get("head") if role == Role.CODER else None
     start = read_json(base_file(loop, slice_id))
     if head and start:
         done = subprocess.run(["git", "-C", start["worktree"], "merge-base", "--is-ancestor", start["base"], head], capture_output=True, text=True, check=False)
         if done.returncode == 1:
-            errors.append(f"head: {head} does not descend from the base {start['base']} of the brief")
+            again = shlex.join([str(Path(__file__).resolve()), "brief", str(loop), slice_id, "--role", role, "--round", str(round_number), "--worktree", start["worktree"]])
+            errors.append(f"head: {head} does not descend from the base {start['base']} of the brief; after a restack, print the brief again: `{again} --base <new base>`")
         elif done.returncode:
             reason = (done.stderr.strip().splitlines() or ["no error output"])[0]
             errors.append(f"head: git could not compare {head} with the base {start['base']} in {start['worktree']} ({reason})")
@@ -2027,7 +2039,7 @@ def hand_in(loop: Path, slice_token: str, role: Role, round_number: int, text: s
         data = json.loads(text)
     except json.JSONDecodeError as error:
         raise CliError(f"the report is not JSON ({error.msg}, line {error.lineno}); pass the JSON object alone") from None
-    if errors := submission_errors(role, data, round_number) or loop_errors(loop, slice_id, role, data):
+    if errors := submission_errors(role, data, round_number) or loop_errors(loop, slice_id, role, data, round_number):
         raise CliError(f"the {role} report is refused, nothing was written:\n  " + "\n  ".join(errors))
     path = report_path(loop, slice_id, role, round_number)
     items = data_records(data, role, None, round_number)
@@ -2101,15 +2113,31 @@ def locked_decisions(loop: Path) -> list[str]:
             ends = ("#",) if found[1].startswith("#") else ("#", "**")
             end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith(ends)), len(lines))
             first = re.sub(r"^(#{2,3} |\*\*)Locked decisions[^:*]*:?(\*\*)?:?\s*", "", line)
-            return "\n".join([first, *lines[start + 1 : end]]).strip().splitlines()
+            return without_next_plan("\n".join([first, *lines[start + 1 : end]]).strip().splitlines())
     return []
 
 
-def user_decisions(loop: Path) -> list[str]:
-    """The choices of the user that no later one of theirs revises."""
+def without_next_plan(lines: list[str]) -> list[str]:
+    """The lines without the list items marked `(next plan)`, each with the indented lines under it."""
+    items: list[list[str]] = []
+    for line in lines:
+        if not items or not line.startswith((" ", "\t")):
+            items.append([line])
+        else:
+            items[-1].append(line)
+    return [line for item in items if not (item[0].startswith(("- ", "* ")) and any("(next plan)" in part for part in item)) for line in item]
+
+
+def user_decisions(loop: Path, slice_id: str) -> list[str]:
+    """The user's choices on this slice or on the whole plan that no later one of theirs revises."""
     mine = [r for r in read_log(loop) if r["kind"] == "decided" and r["by"] == "user"]
     revised = {r.get("revises") for r in mine}
-    return [f"- {r['id']}: {r['chosen']} (over: {r['over']})" for r in mine if r["id"] not in revised]
+    here = (None, "plan", slice_id, slice_prefix(slice_id))
+    return [
+        f"- {r['id']}: {r['chosen']}" + (f" (over: {r['over']})" if r.get("over") else "")
+        for r in mine
+        if r["id"] not in revised and r.get("slice") in here
+    ]
 
 
 def slice_fields(block: list[str]) -> dict[str, tuple[str, list[str]]]:
@@ -2197,9 +2225,7 @@ def brief_text(ask: Brief) -> str:
     folder = loop / "scratch" / slice_id / f"{role}-r{round_number}"
     command = submit_command(loop, slice_id, role, round_number, folder / "report.json")
 
-    places = [f"- Role: {role}, round {round_number}", f"- Loop folder: {loop}", f"- Worktree: {ask.worktree}"]
-    places += [f"- {label} commit: {sha}" for label, sha in (("Base", ask.base), ("Head", ask.head)) if sha]
-    parts = [f'Slice {slice_id} of epic "{loop.name}"', "\n".join([*places, f"- Scratch folder: {folder}"])]
+    parts = [f'# {slice_id}: {plan_slices(loop)[slice_id]}\nSlice {slice_id} of epic "{loop.name}"\n{role}, round {round_number}']
 
     def whole(name: str) -> list[str]:
         first, under = fields.get(name, ("", []))
@@ -2211,37 +2237,31 @@ def brief_text(ask: Brief) -> str:
     constraints = [f"- {sentence}" for sentence in sentences(first)] + under
     if outside := whole("Out of scope"):
         constraints.append("- Out of scope: " + "\n  ".join(outside))
+    if not any("do not push" in line.lower() for line in constraints):
+        constraints.append("- Do not push.")
     if locked := locked_decisions(loop):
         constraints += ["", "### Locked decisions", "", *locked]
-    if decided := user_decisions(loop):
+    if decided := user_decisions(loop, slice_id):
         constraints += ["", "### Decisions of the user", "", *decided]
-    parts.append(section("## Constraints", *(constraints or ["- None in plan.md."])))
-    parts.append(section("## Delivery", *delivery_rule(loop)))
+    parts.append(section("## Constraints", *constraints))
 
     passed = bool(review) and review[1] == "ship"
     if review and not (passed and role == Role.CODER):
-        parts.append(f"## Findings of the review of round {review[0]}")
+        parts.append("## Findings to fix")
         parts += finding_sections(review[2]) or ["None."]
-    if role == Role.REVIEWER:
-        report = report_path(loop, slice_id, Role.CODER, round_number)
-        link = f"[{report.name}]({report})" if report.is_file() else f"No coder report was handed in for round {round_number}."
-        parts.append(section("## Coder report", link))
+    if role == Role.CODER and round_number == 1:
+        if design := whole("Design"):
+            parts.append(section("## Design", *design))
+    else:
+        parts.append(section("## Design", f"[plan.md]({loop / 'plan.md'}), the `{slice_id}` block."))
 
-    others = [name for name in fields if name not in ("", "Goal", "Constraints", "Out of scope", "Acceptance", "Linear", "Merge")]
-    notes = [f"- {name}: {fields[name][0]}" for name in others if not fields[name][1]]
-    longer = [section(f"### {name}", *whole(name)) for name in others if fields[name][1]]
-    if notes or longer or whole(""):
-        parts.append(section("## Plan notes", *whole(""), *notes))
-        parts += longer
-
-    left = [m[1] for line in block if (m := AC_ANY.match(line)) and PENDING_AC.search(line)]
+    branch = ask.branch or f"slices/{loop.name}-{slice_id}"
     steps = []
     if role == Role.CODER:
-        branch = ask.branch or f"slices/{loop.name}-{slice_id}"
+        source = " from the base commit" if ask.base else ""
+        steps.append(f"Switch to the branch with `git switch`; when it does not exist, create it{source} with `git switch -c`.")
         if ask.base:
-            steps.append(f"Work on branch `{branch}`: run `git switch -c {branch} {ask.base}`, or `git switch {branch}` when it exists.")
-        else:
-            steps.append(f"Commit on branch `{branch}`: run `git switch {branch}`, or `git switch -c {branch}` when it does not exist.")
+            steps.append("If the branch cannot start from the base, say why in `stop`.")
         if ask.register:
             steps.append(
                 "Before you change code, append the output of `git rev-parse --show-toplevel` as one line to `slices-children` "
@@ -2250,24 +2270,41 @@ def brief_text(ask: Brief) -> str:
         if passed:
             steps.append(f"The review of round {review[0]} passed, so its findings are not work. Fix the comments that came with this brief.")
         elif review:
-            steps.append("Fix every finding above.")
+            steps.append("Fix each finding above.")
+        else:
+            steps.append("Implement the goal, test first.")
+        if round_number > 1:
+            steps.append("Prove every criterion again after your fixes.")
     else:
-        if ask.base and ask.head:
-            steps.append(f"Review `git diff {ask.base}..{ask.head}` in {ask.worktree}.")
+        what = "`git diff <base>..<head>`" if ask.base and ask.head else "the diff of the slice"
+        steps.append(f"Review {what} in the worktree.")
+        report = report_path(loop, slice_id, Role.CODER, round_number)
+        steps.append(f"Read the coder's report, [{report.name}]({report})." if report.is_file() else f"No coder report was handed in for round {round_number}.")
         if review:
             steps.append("Check that each finding above is fixed.")
+    left = [m[1] for line in block if (m := AC_ANY.match(line)) and PENDING_AC.search(line)]
     steps += [f"Give {name} the result `{PENDING}`: only the user answers it." for name in left]
     if role == Role.CODER:
         steps.append("In the report, set `head` to the commit you report, unless you fill `stop`.")
     else:
         steps.append(f"In the report, set `round` to {round_number} and `sha` to the commit you reviewed.")
-    steps.append(f"Write the report as JSON to {folder / 'report.json'}, in the format of {SCHEMAS / f'{role}.json'}.")
-    steps.append("Hand it in with the command below.")
-    parts.append(section("## Steps", *(f"{i}. {step}" for i, step in enumerate(steps, 1)), "", "```sh", command, "```"))
+    steps.append(f"Write the report as JSON to `report.json` in the scratch folder, in the format of {SCHEMAS / f'{role}.json'}.")
+    steps.append("Hand it in with the command under Places.")
+    parts.append(section("## Steps", *(f"{i}. {step}" for i, step in enumerate(steps, 1))))
 
     first, under = fields.get("Acceptance", ("", []))
-    checks = [re.sub(r"^- (?=AC\d)", "- [ ] ", line) if line.startswith("- AC") else f"  {line}" for line in under if line]
-    parts.append(section("## Done when", *([f"- [ ] {first}"] if first else []), *checks, "- [ ] `submit` printed where it stored the report."))
+    checks = [f"- [ ] {first}"] if first else []
+    checks += [re.sub(r"^- (?=AC\d)", "- [ ] ", line) if line.startswith("- AC") else f"  {line}" for line in under if line]
+    for name, (first, under) in fields.items():
+        if name.lower().startswith(("paid check", "checked by hand")):
+            checks.append(f"- [ ] {name}: {first}".rstrip())
+            checks += [f"  {line}" for line in under if line]
+    parts.append(section("## Done when", *checks, "- [ ] `submit` printed where it stored the report."))
+
+    places = [f"- Worktree: {ask.worktree}"]
+    places += [f"- Branch: {branch}"] if role == Role.CODER else []
+    places += [f"- {label} commit: {sha}" for label, sha in (("Base", ask.base), ("Head", ask.head)) if sha]
+    parts.append(section("## Places", *places, f"- Scratch folder: {folder}", "- Submit command:", "", "```sh", command, "```"))
 
     folder.mkdir(parents=True, exist_ok=True)
     if role == Role.CODER:

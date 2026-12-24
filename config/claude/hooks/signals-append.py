@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """PostToolUse on Agent: hand the report to `slices ingest` for the loop its brief names.
 
-A round that `slices submit` already stored in reports/ is skipped. A refused report still saves its `Signals:` lines (exit 2 shows the refusal to the main agent); a loop with
+A round that `slices submit` already stored in reports/ is skipped. A coder or reviewer of a named slice that did
+neither that nor gave a json block exits 2: only its signals are recorded. A refused report still saves its `Signals:` lines (exit 2 shows the refusal to the main agent); a loop with
 signals.md and no log.jsonl gets the lines appended there. A slices-wave run is not an Agent call: the main
 agent runs `slices ingest --wave` on its result. SLICES_LOOP_ROOT replaces ~/.artifacts, for tests.
 """
@@ -16,9 +17,13 @@ from pathlib import Path
 
 SLICES = Path(__file__).resolve().parents[1] / "skills" / "slices" / "slices"
 LOOP = re.compile(r"(?:~|/Users/[^/\s]+)/\.artifacts/([\w.-]+)/loops/([\w.-]+)")
+# A brief may quote other loops, so the one its own lines name comes first.
+OWN_LOOP = re.compile(r"Loop folder: |^- Scratch folder: |slices brief ", re.MULTILINE)
 SLICE = re.compile(r"^Slice (\S+) of epic", re.MULTILINE)
 # The brief states role and round; a prompt that only runs `slices brief` states them as options.
-ROUND = re.compile(r"(?:Role: |--role )(coder|reviewer)(?:, round | --round )(\d+)")
+ROUND = re.compile(
+    r"(?:^|Role: |--role )(coder|reviewer)(?:, round | --round )(\d+)", re.MULTILINE
+)
 FENCED_JSON = re.compile(r"```json\s*\n.*?\n```", re.DOTALL)
 NONE = re.compile(r'^\(?"?(none|ninguna|-)"?\)?\W*$', re.IGNORECASE)
 
@@ -40,7 +45,8 @@ def signals(report: str) -> list[str]:
 
 
 def loop_folder(prompt: str) -> Path | None:
-    match = LOOP.search(prompt)
+    own = OWN_LOOP.search(prompt)
+    match = LOOP.search(prompt, own.end() if own else 0)
     if not match:
         return None
     root = os.environ.get("SLICES_LOOP_ROOT")
@@ -103,6 +109,15 @@ def main() -> None:
     slice_id = SLICE.search(prompt)
     done = ingest(loop, report, slice_id[1] if slice_id else None, agent)
     if not done.returncode:
+        if (
+            slice_id
+            and agent in ("coder", "reviewer")
+            and not FENCED_JSON.search(report)
+        ):
+            refuse(
+                f"slices hook: the {agent} did not run `slices submit` and gave no json block, so only its Signals: lines were saved.\n"
+                f"Ask it for the json block, then run `slices ingest {loop} <file> --slice {slice_id[1]} --role {agent}`."
+            )
         return
     refusal = done.stderr.strip()
     if not signals(report):

@@ -49,7 +49,9 @@ async function runSlice(s) {
   const reports = {}
   let coded = null
   const blocked = (reason, round) => ({ id: s.id, status: 'blocked', reason, rounds: round, head: coded && coded.head, reports })
-  const handedIn = (receipt, role, round) => receipt.report.endsWith(`/reports/${s.id}-${role}-r${round}.json`)
+  // `submit` names the file by the slice's full id, so a bare S<n> also takes its slug.
+  const slug = s.id.includes('-') ? '' : '(-[a-z0-9]+)*'
+  const handedIn = (receipt, role, round) => new RegExp(`/reports/${s.id}${slug}-${role}-r${round}\\.json$`).test(receipt.report)
 
   for (let round = 1; round <= MAX_ROUNDS; round++) {
     const isolated = s.isolation === 'worktree'
@@ -81,7 +83,7 @@ async function runSlice(s) {
     if (!review) return blocked('reviewer died', round)
     if (!handedIn(review, 'reviewer', round)) return blocked(`reviewer did not hand in its report of round ${round}`, round)
     reports.reviewer = review.report
-    // `submit` refuses `ship` with a failed criterion, so the verdict is enough here.
+    // `submit` refuses a report that says `ship` with a failed criterion; `slices ingest --wave` checks the receipt against that report.
     if (review.verdict === 'ship') {
       log(`${s.id}: ship after ${round} round(s)`)
       return { id: s.id, status: 'done', rounds: round, head: coded.head, verdict: review.verdict, reports }

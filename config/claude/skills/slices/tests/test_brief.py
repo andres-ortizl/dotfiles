@@ -3,6 +3,7 @@
 import json
 import shlex
 import subprocess
+from pathlib import Path
 
 import pytest
 from conftest import SLICES
@@ -51,7 +52,9 @@ def test_the_brief_holds_the_block_the_decisions_the_places_and_the_command(tmp_
     done = brief(loop, "reviewer", 1, "S1", "--base", "b" * 40, "--head", "c" * 40)
     assert done.returncode == 0, done.stderr
     out = done.stdout
-    assert out.startswith('Slice S1-first-thing of epic "epic"\n')
+    assert out.startswith(
+        '# S1-first-thing: First thing\nSlice S1-first-thing of epic "epic"\nreviewer, round 1\n\n'
+    )
     scratch = loop / "scratch" / "S1-first-thing" / "reviewer-r1"
     assert scratch.is_dir()
     command = shlex.join(
@@ -109,7 +112,7 @@ def test_the_reviewer_brief_names_the_coder_report_of_its_round_or_says_there_is
     assert submit(loop, SUBMITTED).returncode == 0
     out = brief(loop, "reviewer").stdout
     assert str(loop / "reports" / "S1-first-thing-coder-r1.json") in out
-    assert "## Coder report" not in brief(loop, "coder").stdout
+    assert "coder's report" not in brief(loop, "coder").stdout
 
 
 def test_the_brief_says_which_fields_tie_the_report_to_its_round(tmp_path):
@@ -118,7 +121,6 @@ def test_the_brief_says_which_fields_tie_the_report_to_its_round(tmp_path):
     assert "set `head`" in brief(loop, "coder").stdout
 
 
-HEADINGS = ["## Goal", "## Constraints", "## Steps", "## Done when"]
 RULED = """### S1-first-thing: First thing
 - **Goal:** it works.
 - **Constraints:** Reports stay JSON. Do not push.
@@ -162,16 +164,24 @@ def test_a_brief_is_markdown_with_headings_and_no_json(tmp_path, role, round_num
     done = brief(loop, role, round_number, "S1", "--base", "b" * 40)
     assert done.returncode == 0, done.stderr
     out = done.stdout
-    assert out.startswith('Slice S1-first-thing of epic "epic"\n\n')
-    for heading in HEADINGS:
-        assert f"\n{heading}\n" in out, (heading, out)
-    assert ("\n## Findings of the review of round 1\n" in out) == (round_number == 2)
+    assert out.startswith(
+        f'# S1-first-thing: First thing\nSlice S1-first-thing of epic "epic"\n{role}, round {round_number}\n\n'
+    )
+    wanted = [
+        "## Goal",
+        "## Constraints",
+        *(["## Findings to fix"] if round_number == 2 else []),
+        "## Design",
+        "## Steps",
+        "## Done when",
+        "## Places",
+    ]
+    assert [line for line in out.splitlines() if line.startswith("## ")] == wanted, out
     assert "{" not in out and '"problem"' not in out and "```json" not in out, out
     for line in (
         "- Reports stay JSON.",
         "- Do not push.",
         "- Out of scope: the retro.",
-        "  - nested line",
         "- [ ] AC1: `true` -> pass",
     ):
         assert line in out, (line, out)
@@ -191,15 +201,20 @@ def test_the_brief_takes_the_newest_review_below_its_round(tmp_path):
     fix_review(loop, 1)
     done = brief(loop, "coder", 3)
     assert done.returncode == 0, done.stderr
-    assert (
-        "## Findings of the review of round 1" in done.stdout
-        and "lost write" in done.stdout
-    )
+    assert "## Findings to fix" in done.stdout and "lost write" in done.stdout
 
 
 def test_a_review_that_passed_gives_the_coder_no_findings(tmp_path):
     loop = ruled(tmp_path)
-    fix_review(loop, 1, verdict="ship")
+    fix_review(
+        loop,
+        1,
+        verdict="ship",
+        acceptance=[
+            *REVIEWER["acceptance"],
+            {"id": "AC2", "pass": "pending user", "evidence": "e"},
+        ],
+    )
     out = brief(loop, "coder", 2).stdout
     assert "lost write" not in out and "passed" in out, out
 
@@ -207,12 +222,15 @@ def test_a_review_that_passed_gives_the_coder_no_findings(tmp_path):
 def test_the_brief_names_the_branch_and_how_to_start_it(tmp_path):
     loop = ruled(tmp_path)
     out = brief(loop, "coder", 1, "S1", "--base", "b" * 40).stdout
-    assert f"git switch -c slices/epic-S1-first-thing {'b' * 40}" in out, out
+    assert (
+        "- Branch: slices/epic-S1-first-thing\n" in out
+        and "create it from the base commit with `git switch -c`" in out
+    ), out
     assert "slices-children" not in out
     other = brief(
         loop, "coder", 1, "S1", "--branch", "feat/x", "--register", "/repo"
     ).stdout
-    assert "`feat/x`" in other and "slices/epic-" not in other, other
+    assert "- Branch: feat/x\n" in other and "slices/epic-" not in other, other
     assert (
         "git -C /repo rev-parse --absolute-git-dir" in other
         and "slices-children" in other
@@ -279,7 +297,7 @@ def test_the_reviewer_brief_links_the_coder_report(tmp_path):
     ).stdout
     path = loop / "reports" / "S1-first-thing-coder-r1.json"
     assert f"[{path.name}]({path})" in out, out
-    assert f"git diff {'b' * 40}..{'c' * 40}" in out, out
+    assert "git diff" in out and "b" * 40 in out and "c" * 40 in out, out
 
 
 def git(tree, *args):
@@ -351,7 +369,10 @@ def test_a_criterion_the_plan_leaves_to_the_user_is_handed_in_as_pending(tmp_pat
         **REVIEWER,
         "round": 1,
         "probes": [PROBE],
-        "acceptance": [{"id": "AC2", "pass": "pending user", "evidence": "e"}],
+        "acceptance": [
+            *REVIEWER["acceptance"],
+            {"id": "AC2", "pass": "pending user", "evidence": "e"},
+        ],
     }
     done = submit(loop, review, "reviewer", 1)
     assert done.returncode == 0, done.stderr
@@ -371,3 +392,193 @@ def test_submit_holds_a_review_to_what_the_wave_checked(tmp_path, change, name):
     done = submit(loop, review, "reviewer", 1)
     assert done.returncode == 2 and name in done.stderr, done.stderr
     assert not (loop / "reports").exists()
+
+
+def decided(loop, slice_id, chosen, *more):
+    done = slices(
+        "record",
+        loop,
+        "decided",
+        "--slice",
+        slice_id,
+        "--by",
+        "user",
+        f"chosen={chosen}",
+        *more,
+    )
+    assert done.returncode == 0, done.stderr
+
+
+def test_a_user_decision_that_holds_only_its_choice_prints(tmp_path):
+    loop = ruled(tmp_path)
+    decided(loop, "S1", "bare choice")
+    done = brief(loop)
+    assert done.returncode == 0, done.stderr
+    assert "- L1: bare choice\n" in done.stdout, done.stdout
+
+
+def test_only_the_decisions_of_the_slice_or_of_the_whole_plan_are_printed(tmp_path):
+    loop = ruled(tmp_path)
+    decided(loop, "S1", "of this slice")
+    decided(loop, "plan", "of the plan")
+    decided(loop, "S2", "of another slice")
+    out = brief(loop).stdout
+    assert (
+        "of this slice" in out and "of the plan" in out and "another slice" not in out
+    ), out
+
+
+def test_a_locked_decision_of_the_next_plan_is_left_out(tmp_path):
+    loop = ruled(tmp_path)
+    plan = (loop / "plan.md").read_text()
+    locked = "- Keep it local.\n- Webhooks enter the web.\n  The API checks them. (next plan)\n- Triggers are set. (next plan)\n- One PR.\n"
+    (loop / "plan.md").write_text(plan.replace("- Keep it local.\n", locked))
+    out = brief(loop).stdout
+    assert "Keep it local." in out and "One PR." in out, out
+    assert "Webhooks" not in out and "Triggers" not in out, out
+
+
+NOTED = RULED.replace(
+    "- **Out of scope:** the retro.\n",
+    """- **Out of scope:** the retro.
+- **Touches:** a.py
+- **Paid check, at most 12 USD:** six changes.
+- **Checked by hand:**
+  - open the page
+- **Merge:** manual
+""",
+)
+
+
+def test_the_design_is_printed_in_round_one_and_linked_after_it(tmp_path):
+    loop = ruled(tmp_path, NOTED)
+    link = f"[plan.md]({loop / 'plan.md'})"
+    first = brief(loop).stdout
+    assert "  - nested line" in first and link not in first, first
+    fix_review(loop)
+    for role, round_number in (("coder", 2), ("reviewer", 1)):
+        out = brief(loop, role, round_number).stdout
+        assert "nested line" not in out and link in out, out
+        assert (
+            "a.py\n- **" not in out and "Touches" not in out and "manual" not in out
+        ), out
+
+
+def test_done_when_holds_the_paid_check_and_the_checks_by_hand(tmp_path):
+    out = brief(ruled(tmp_path, NOTED)).stdout
+    done = out.split("## Done when\n\n")[1].split("\n\n## ")[0]
+    assert "- [ ] Paid check, at most 12 USD: six changes." in done, done
+    assert "- [ ] Checked by hand:\n  - open the page" in done, done
+
+
+def test_the_brief_says_each_place_and_command_once(tmp_path):
+    loop = ruled(tmp_path)
+    out = brief(loop, "coder", 1, "S1", "--base", "b" * 40).stdout
+    places = out.split("## Places\n\n")[1]
+    assert out.count("b" * 40) == 1 and "b" * 40 in places, out
+    assert out.count("/w/tree") == 1 and out.count("slices/epic-S1-first-thing") == 1, (
+        out
+    )
+    assert sum(" submit " in line for line in out.splitlines()) == 1, out
+    assert out.count("Do not push") == 1, out
+    assert "## Delivery" not in out and "profile.toml" not in out, out
+
+
+def test_do_not_push_is_said_once_when_the_slice_does_not_say_it(tmp_path):
+    out = brief(loop_of(tmp_path)).stdout
+    assert out.count("Do not push") == 1, out
+
+
+def steps(out):
+    return out.split("## Steps\n\n")[1].split("\n\n## ")[0]
+
+
+def test_every_role_is_told_its_main_step(tmp_path):
+    loop = ruled(tmp_path)
+    assert "Implement the goal, test first." in steps(brief(loop).stdout)
+    fix_review(loop)
+    fix = steps(brief(loop, "coder", 2).stdout)
+    assert "Fix each finding above." in fix and "Implement the goal" not in fix, fix
+    out = brief(
+        loop, "reviewer", 1, "S1", "--base", "b" * 40, "--head", "c" * 40
+    ).stdout
+    assert "Review `git diff" in steps(out), out
+
+
+AGENTS = Path(__file__).resolve().parents[3] / "agents"
+
+
+@pytest.mark.parametrize(
+    ("role", "round_number", "rule"),
+    [
+        ("reviewer", 1, "re-run its command yourself"),
+        ("coder", 1, "criterion cannot be met as written"),
+        ("coder", 1, "leave the change unfinished"),
+        ("coder", 1, "cannot start from the base"),
+        ("coder", 1, "chdir to an absolute path"),
+        ("reviewer", 1, "chdir to an absolute path"),
+        ("coder", 2, "Prove every criterion again"),
+    ],
+)
+def test_each_rule_of_the_wave_is_said_once_in_the_brief_or_the_agent_file(
+    tmp_path, role, round_number, rule
+):
+    loop = ruled(tmp_path)
+    fix_review(loop)
+    out = brief(loop, role, round_number, "S1", "--base", "b" * 40).stdout
+    assert (out + (AGENTS / f"{role}.md").read_text()).count(rule) == 1, rule
+
+
+@pytest.mark.parametrize("role", ["coder", "reviewer"])
+def test_an_agent_without_a_submit_command_is_told_to_give_the_json_block(role):
+    text = (AGENTS / f"{role}.md").read_text()
+    assert "no `submit` command" in text and f"schemas/{role}.json" in text
+
+
+def test_a_refused_head_names_the_brief_to_print_again(tmp_path, commits):
+    tree, base, _, unrelated = commits
+    loop = ruled(tmp_path)
+    slices(
+        "brief",
+        loop,
+        "S1",
+        "--role",
+        "coder",
+        "--round",
+        1,
+        "--worktree",
+        tree,
+        "--base",
+        base,
+    )
+    refused = submit(loop, {**SUBMITTED, "head": unrelated})
+    command = shlex.join(
+        [
+            str(SLICES),
+            "brief",
+            str(loop),
+            "S1-first-thing",
+            "--role",
+            "coder",
+            "--round",
+            "1",
+            "--worktree",
+            str(tree),
+        ]
+    )
+    assert f"`{command} --base <new base>`" in refused.stderr, refused.stderr
+
+
+def test_a_ship_that_leaves_a_criterion_of_the_plan_out_is_refused(tmp_path):
+    loop = ruled(tmp_path)
+    review = {**REVIEWER, "round": 1, "probes": [PROBE]}
+    done = submit(loop, review, "reviewer", 1)
+    assert done.returncode == 2 and "AC2" in done.stderr, done.stderr
+    assert not (loop / "reports").exists()
+    both = [
+        *REVIEWER["acceptance"],
+        {"id": "AC2", "pass": "pending user", "evidence": "e"},
+    ]
+    assert submit(loop, {**review, "acceptance": both}, "reviewer", 1).returncode == 0
+    fix = {**review, "verdict": "fix", "round": 2}
+    assert submit(loop, fix, "reviewer", 2).returncode == 0

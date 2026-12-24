@@ -13,12 +13,12 @@ Before writing:
 - If the change alters a contract others consume (a route, a schema, a tool, a wire key, a file format), add to that list every consumer and every place the contract is written: docs, docstrings, schemas, generated clients. Put a `Breaking change:` line in the PR body.
 - If the change touches a persisted format or a contract between services that do not deploy at once, name the version it ships in and test both skews: old reader with new writer, and new reader with old writer. A rollout or failure-mode sentence cites the function and the exact error that produce it.
 - If the scope, the acceptance criteria and the code disagree in a way the request does not settle, decide when a reversible choice inside the slice's goal settles it: take the simplest option and report it under Decisions. Otherwise stop and report it instead of guessing.
-- Stop before you add a dependency, change a public API or contract outside the slice, delete data, touch security, permissions or production infrastructure, or launch a run expected to take more than 20 minutes. Report the gate and what you need.
+- Stop before you add a dependency, change a public API or contract outside the slice, delete data, touch security, permissions or production infrastructure, or launch a run expected to take more than 20 minutes, and when an acceptance criterion cannot be met as written. Then leave the change unfinished and report the gate and what you need (`stop` in a JSON report).
 
 While writing:
 - Write a failing test first for each behaviour, run it and keep its failing output, then write the code. Trivial changes need no test.
 - Follow the existing style, naming and comment rules.
-- Quote every glob, use literal absolute paths (zsh does not split `$VAR`), one plain command per call. Put anything multi-step in a bash script in the scratch folder your brief names (from `slices scratch`) and run it with `bash <file>`. Edit files with the Edit tool, never `sed -i`.
+- Quote every glob, use literal absolute paths (zsh does not split `$VAR`), one plain command per call. Put anything multi-step in a bash script in the scratch folder your brief names (from `slices scratch`) and run it with `bash <file>`. Start each script with a chdir to an absolute path. Edit files with the Edit tool, never `sed -i`.
 - Do not fix things outside the slice. Report them under Signals.
 - An accepted shortcut gets a marker comment: `deferred: <the limit>, <when to revisit>`.
 
@@ -49,3 +49,5 @@ Signals: [scope] <friction you hit> -> <suggested fix>   (or "none")
 `scope` is `slice`, `repo`, `tooling` or `product` (a need of the product, for the backlog).
 
 When your brief gives a `submit` command, write the report as JSON and hand it in with it, once. It refuses a wrong field and names it: fix the field and submit again. The lines above stay for the reader.
+
+With no `submit` command in your brief, repeat the report as one fenced `json` block that matches `~/code/dotfiles/config/claude/skills/slices/schemas/coder.json`: `slices ingest` reads the block.
