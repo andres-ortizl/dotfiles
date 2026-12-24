@@ -11,11 +11,12 @@ One epic = one loop folder: `~/.artifacts/<repo>/loops/<epic>/`. `<repo>` is the
 |---|---|---|
 | `plan.md` | goal, out of scope, locked decisions, code map, slices with acceptance criteria and waves; each slice heading is `### S<n>-<slug>: <name>` | rarely; the user approves it |
 | `loop.md` | one table: each slice's status, PR link, workflow run id | at every step |
-| `log.jsonl` | typed records: events, decisions, verdicts, follow-ups, signals, outcomes, rehearsals; each has an id `L<n>` | append only, through `slices record` and `slices ingest`; [`schemas/log.json`](schemas/log.json) |
+| `log.jsonl` | typed records: events, decisions, verdicts, follow-ups, signals, outcomes, rehearsals; each has an id `L<n>` | append only, through `slices record`, `slices ingest` and `slices submit`; [`schemas/log.json`](schemas/log.json) |
+| `reports/` | the whole report of each agent round handed in with `slices submit` | written once per slice, role and round |
 
 A slice id is `S<n>-<slug>`, the slug two or three kebab-case words of its name. Every command takes the full id or the bare `S<n>` when it is unambiguous (`S1` never matches `S12`).
 
-Only the main agent writes these files; the hook and `slices ingest` write records for it. Set a table cell with [`slices row`](slices) `<file> <section> <row key> <column> <value>`. Write a record with `slices record <loop dir> <kind> --slice <id> field=value ...`, and read them with `slices log <loop dir> [--kind K] [--slice S] [--open] [--id L<n>] [--json]`. A record refers to another by its id, never by a line number or a quote.
+Only the main agent writes these files; the hook, `slices ingest` and `slices submit` write records for it. Set a table cell with [`slices row`](slices) `<file> <section> <row key> <column> <value>`. Write a record with `slices record <loop dir> <kind> --slice <id> field=value ...`, and read them with `slices log <loop dir> [--kind K] [--slice S] [--open] [--id L<n>] [--json]`. A record refers to another by its id, never by a line number or a quote.
 
 Templates: [`templates/`](templates/). Copy them; do not invent another shape.
 
@@ -82,6 +83,8 @@ Workflow({ name: "slices-wave", args: { epic, repo_path, loop_dir, wave, schemas
 
 - When a slice starts, set it to `coding` in `loop.md`, and set its **Linear** ticket to In Progress with the Linear MCP.
 - Every brief names the scratch folder that `slices scratch <loop dir> <slice> --role <role> --round <n>` prints, and its agent writes every script and probe there. `slices-wave` briefs its agents to run that command; for a slice run inline, run it and put the path in the brief.
+- For a slice run inline, print each agent's brief with `slices brief <loop dir> <slice> --role coder|reviewer --round <n> --worktree <path> [--base <sha>] [--head <sha>]`: the plan block, the locked decisions, the commits, the scratch folder, from round 2 the findings of the round before, and the `submit` command. It refuses a slice block with no acceptance criteria.
+- The agent hands in its JSON report with `slices submit <loop dir> <slice> --role <role> --round <n> <report.json | ->`. It stores the report in `reports/` and writes the records `ingest` writes. A refusal exits 2, names each wrong field and writes nothing. Each `red_run` and `characterization` item names its test `file`. `schemas/coder.json` and `schemas/reviewer.json` come from the script's models: regenerate them with `slices schema coder|reviewer`.
 - Two slices that run in parallel always run through `slices-wave`. Never hand-spawn parallel coders, and never fold a slice's own review into the PR review.
 - Pass the slice blocks from `plan.md` verbatim, with their packs' lines. Record the run id in `loop.md` next to the wave; resume a broken wave with `resumeFromRunId`. If the named workflow is not found, pass `scriptPath: "~/code/dotfiles/config/claude/workflows/slices-wave.js"`.
 - When it returns, check each slice's evidence yourself before you move it on: to `ship` when its **Ends in** line names a PR, otherwise to `done`. Check the AC commands and the reviewer's verdict line. Write its records with `slices ingest <loop dir> --wave <result file>`: the verdict, decisions, follow-ups and signals of every slice, in one call. For a slice run inline, the `signals-append.py` hook runs `slices ingest` on its coder's and reviewer's reports when the brief names the loop folder and starts with the line `Slice <id> of epic "<epic>"`: name both in every brief. A slice that returned `stopped` hit a gate: report the gate and the coder's reason to the user.

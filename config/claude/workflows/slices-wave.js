@@ -47,7 +47,7 @@ function coderPrompt(s, findings, previous, round) {
   const fix = findings
     ? `\n\nThe reviewer asked for fixes. Address each one, then re-prove every acceptance criterion:\n${JSON.stringify(findings, null, 2)}`
     : ''
-  return `${sliceBlock(s)}\n\n${workspaceRule(s, previous)} ${scratchRule(s, 'coder', round)}\n\nImplement this slice. Write each new test first and run it before the code: put its command and failing output in red_run. A test that pins behaviour the slice keeps goes in characterization instead. List the new test files in new_test_files (git diff --name-only --diff-filter=A <base>..<head> -- '*test*'). Leave both lists empty only for a change with no new test, and say why in not_checked. Prove each acceptance criterion by running its command; put the real output in your report.\n\n${DECIDE_OR_STOP}${fix}`
+  return `${sliceBlock(s)}\n\n${workspaceRule(s, previous)} ${scratchRule(s, 'coder', round)}\n\nImplement this slice. Write each new test first and run it before the code: put its test file, command and failing output in red_run, with the file spelled as in new_test_files. A test that pins behaviour the slice keeps goes in characterization instead. List the new test files in new_test_files (git diff --name-only --diff-filter=A <base>..<head> -- '*test*'). Leave both lists empty only for a change with no new test, and say why in not_checked. Prove each acceptance criterion by running its command; put the real output in your report.\n\n${DECIDE_OR_STOP}${fix}`
 }
 
 function reviewerPrompt(s, coded, earlierFindings, round) {
@@ -81,8 +81,8 @@ async function runSlice(s) {
       log(`${s.id}: stopped at gate "${coded.stop.gate}"`)
       return { id: s.id, status: 'stopped', gate: coded.stop.gate, reason: coded.stop.reason, rounds: round, coded, decisions, signals }
     }
-    const proven = [...coded.red_run, ...coded.characterization].map(t => t.test)
-    const unproven = coded.new_test_files.filter(f => !proven.some(t => t.includes(f)))
+    const proven = new Set([...coded.red_run, ...coded.characterization].map(t => t.file))
+    const unproven = coded.new_test_files.filter(f => !proven.has(f))
     if (unproven.length) return { id: s.id, status: 'blocked', reason: `new test files in neither red_run nor characterization: ${unproven.join(', ')}`, rounds: round, coded, decisions, signals }
     if (!coded.head) return { id: s.id, status: 'blocked', reason: 'coder reported no commit to review', rounds: round, coded, decisions, signals }
 

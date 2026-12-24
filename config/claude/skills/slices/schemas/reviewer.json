@@ -94,7 +94,7 @@
       "type": "array"
     },
     "round": {
-      "description": "The review round. An inline report needs it; the wave knows it.",
+      "description": "The review round. An inline report needs it; `submit --round` and the wave know it.",
       "type": "integer"
     },
     "rules_read": {
@@ -131,7 +131,8 @@
       "type": "array"
     },
     "sha": {
-      "description": "The commit you reviewed. An inline report needs it; the wave knows it.",
+      "description": "The commit you reviewed.",
+      "minLength": 1,
       "type": "string"
     },
     "signals": {
@@ -159,7 +160,8 @@
     "verdict",
     "verdict_line",
     "not_checked",
-    "signals"
+    "signals",
+    "sha"
   ],
   "type": "object"
 }

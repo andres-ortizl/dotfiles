@@ -1,9 +1,9 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["typer>=0.12", "rich>=13"]
+# dependencies = ["typer>=0.12", "rich>=13", "pydantic>=2"]
 # ///
-"""slices: PR status with a JSON contract, loop-table edits and tests against another commit's source."""
+"""slices: PR status with a JSON contract, typed agent reports, loop-table edits and tests against another commit's source."""
 
 import datetime
 import fcntl
@@ -21,9 +21,11 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 import typer
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic.json_schema import SkipJsonSchema
 from rich.console import Console
 from rich.table import Table
 
@@ -43,6 +45,7 @@ LOG_FILE = "log.jsonl"
 SCHEMAS = Path(__file__).resolve().parent / "schemas"
 PLAN_HEADING = re.compile(r"^###\s+([A-Za-z][A-Za-z0-9]*(?:-[a-z0-9]+)*):\s+(.+?)\s*$")
 OUTCOME_TAG = re.compile(r"\[(used|dup|dropped)")
+LOCKED = re.compile(r"^(#{2,3} |\*\*)Locked decisions")
 
 app = typer.Typer(
     add_completion=False,
@@ -55,6 +58,10 @@ app = typer.Typer(
 
 class CliError(Exception):
     """A failure the user can act on; main() prints it as one line."""
+
+
+class Refused(CliError):
+    """Input that submit or brief does not take; main() exits 2."""
 
 
 class GhError(CliError):
@@ -464,6 +471,184 @@ def revision_blockers(loop: Path | None) -> list[Finding]:
     ]
 
 
+class ReportModel(BaseModel):
+    # Strict: a "yes" for a boolean or a "2" for a number is a wrong field, not a value to convert.
+    model_config = ConfigDict(strict=True)
+
+
+class CoderCriterion(ReportModel):
+    id: str
+    command: str
+    output: str
+    passed: bool = Field(alias="pass")
+
+
+class RedRun(ReportModel):
+    file: str = ""
+    test: str
+    command: str
+    output: str = Field(description="The failing line of the run.")
+
+
+class Characterization(ReportModel):
+    file: str = ""
+    test: str
+    mutant: str
+    output: str
+
+
+class Decision(ReportModel):
+    chosen: str
+    over: str
+    why: str
+    revert: str
+
+
+class Stop(ReportModel):
+    gate: str
+    reason: str
+
+
+class CoderFields(ReportModel):
+    acceptance: list[CoderCriterion]
+    files_changed: list[str]
+    new_test_files: list[str] = Field(description="Output of git diff --name-only --diff-filter=A <base>..<head> -- '*test*'.")
+    decisions: list[Decision]
+    not_checked: str
+    signals: list[str]
+    branch: str = ""
+    head: str = ""
+    worktree_path: str = ""
+    stop: Stop | SkipJsonSchema[None] = None
+
+
+PROOF_FILE = "The test file this item proves, spelled as in new_test_files."
+PINNED = "New tests that pin behaviour the slice keeps: the mutant applied to HEAD and the failing output with it."
+
+
+class FiledRedRun(RedRun):
+    file: str = Field(min_length=1, description=PROOF_FILE)
+
+
+class FiledCharacterization(Characterization):
+    file: str = Field(min_length=1, description=PROOF_FILE)
+
+
+# What `ingest` takes: reports of old loops have no proof `file` and may lack the commit.
+class CoderReport(CoderFields):
+    red_run: list[RedRun]
+    characterization: list[Characterization] = Field(description=PINNED)
+
+
+# What `submit` takes, and what schemas/coder.json asks of an agent.
+class CoderSubmission(CoderFields):
+    red_run: list[FiledRedRun]
+    characterization: list[FiledCharacterization] = Field(description=PINNED)
+
+
+class ReviewerCriterion(ReportModel):
+    id: str
+    passed: bool = Field(alias="pass")
+    evidence: str
+
+
+class ReviewFinding(ReportModel):
+    n: float
+    severity: Literal["P0", "P1", "P2"]
+    title: str
+    location: str
+    problem: str
+    fix: str
+
+
+class Rule(ReportModel):
+    rule: str
+    result: str
+
+
+class RulesRead(ReportModel):
+    file: str
+    rules: list[Rule]
+
+
+class Probe(ReportModel):
+    target: str
+    location: str
+    inputs: str = Field(description="The inputs you ran: missing, garbage, truncated, another owner's, empty or failed state, a value from a newer writer.")
+    result: str = Field(description="What it did with them, with the command and its output.")
+
+
+class ReviewerReport(ReportModel):
+    acceptance: list[ReviewerCriterion]
+    rules_read: list[RulesRead]
+    findings: list[ReviewFinding]
+    probes: list[Probe] = Field(description="One per reader, guard, stored object and UI state the diff adds or changes; empty only when it changes none.")
+    verdict: Literal["ship", "fix"]
+    verdict_line: str
+    not_checked: str
+    signals: list[str]
+    sha: str = Field("", description="The commit you reviewed.")
+    round: int = Field(0, description="The review round. An inline report needs it; `submit --round` and the wave know it.")
+
+
+class ReviewerSubmission(ReviewerReport):
+    sha: str = Field(min_length=1, description="The commit you reviewed.")
+
+
+class Role(StrEnum):
+    CODER = "coder"
+    REVIEWER = "reviewer"
+
+
+REPORTS: dict[str, type[ReportModel]] = {Role.CODER: CoderReport, Role.REVIEWER: ReviewerReport}
+SUBMISSIONS: dict[str, type[ReportModel]] = {Role.CODER: CoderSubmission, Role.REVIEWER: ReviewerSubmission}
+
+
+def report_schema(model: type[ReportModel]) -> dict[str, Any]:
+    """The model's JSON Schema with its definitions inlined and without titles and defaults."""
+    raw = model.model_json_schema()
+    definitions = raw.pop("$defs", {})
+
+    def plain(node: Any) -> Any:
+        if isinstance(node, list):
+            return [plain(item) for item in node]
+        if not isinstance(node, dict):
+            return node
+        if "$ref" in node:
+            rest = {key: value for key, value in node.items() if key != "$ref"}
+            return plain({**definitions[node["$ref"].rsplit("/", 1)[1]], **rest})
+        return {
+            key: {name: plain(sub) for name, sub in value.items()} if key == "properties" else plain(value)
+            for key, value in node.items()
+            if key not in ("title", "default")
+        }
+
+    return plain(raw)
+
+
+def field_path(loc: tuple[int | str, ...]) -> str:
+    return "".join(f"[{part}]" if isinstance(part, int) else f".{part}" for part in loc).lstrip(".") or "$"
+
+
+def model_errors(model: type[ReportModel], data: Any) -> list[str]:
+    """One line per wrong field: its path and what was expected."""
+    try:
+        model.model_validate(data)
+    except ValidationError as error:
+        schema = report_schema(model)
+        lines = []
+        for found in error.errors():
+            line = f"{field_path(found['loc'])}: {found['msg']}"
+            if found["type"] == "missing":
+                node = schema
+                for part in found["loc"]:
+                    node = node["items"] if isinstance(part, int) else node["properties"][part]
+                line += f", expected {node.get('type', 'one of ' + str(node.get('enum')))}" + (f" ({node['description']})" if "description" in node else "")
+            lines.append(line)
+        return lines
+    return []
+
+
 def load_schema(name: str) -> dict[str, Any]:
     return json.loads((SCHEMAS / f"{name}.json").read_text())
 
@@ -711,9 +896,13 @@ def report_records(report: str, role: str, sha: str | None, round_number: int | 
         data = json.loads(blocks[-1])
     except json.JSONDecodeError as error:
         raise CliError(f"the report's json block is not JSON ({error.msg})") from None
-    errors = check_value(data, load_schema(role))
-    if errors:
-        raise CliError(f"the {role} report breaks schemas/{role}.json: " + "; ".join(errors[:5]))
+    if errors := model_errors(REPORTS[role], data):
+        raise CliError(f"the {role} report is invalid: " + "; ".join(errors[:5]))
+    return data_records(data, role, sha, round_number, signals_only)
+
+
+def data_records(data: dict[str, Any], role: str, sha: str | None, round_number: int | None, signals_only: bool = False) -> list[Pending]:
+    """The records of a report that its model already accepted."""
     if signals_only:
         return signal_records(data["signals"], role)
     found: list[Pending] = []
@@ -1600,6 +1789,154 @@ def scratch(
     print(folder)
 
 
+def submission_errors(role: Role, data: Any, round_number: int) -> list[str]:
+    """The model's errors, else what one field alone cannot show."""
+    model = SUBMISSIONS[role]
+    if errors := model_errors(model, data):
+        return errors
+    report = model.model_validate(data)
+    if isinstance(report, CoderSubmission):
+        proven = {proof.file for proof in (*report.red_run, *report.characterization)}
+        errors = [
+            f"new_test_files[{i}]: expected a red_run or characterization item with file = {name!r}"
+            for i, name in enumerate(report.new_test_files)
+            if name not in proven
+        ]
+        if not report.head and not report.stop:
+            errors.append("head: expected the commit to review; only a report with `stop` may omit it")
+    elif isinstance(report, ReviewerReport) and report.round not in (0, round_number):
+        errors = [f"round: expected {round_number}, the round of --round, got {report.round}"]
+    return errors
+
+
+def report_path(loop: Path, slice_id: str, role: Role, round_number: int) -> Path:
+    return loop / "reports" / f"{slice_id}-{role}-r{round_number}.json"
+
+
+def hand_in(loop: Path, slice_token: str, role: Role, round_number: int, text: str) -> str:
+    if not loop.is_dir():
+        raise CliError(f"no loop folder {loop}")
+    slice_id = resolve_slice(loop, slice_token)
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as error:
+        raise CliError(f"the report is not JSON ({error.msg}, line {error.lineno}); pass the JSON object alone") from None
+    if errors := submission_errors(role, data, round_number):
+        raise CliError(f"the {role} report is refused, nothing was written:\n  " + "\n  ".join(errors))
+    path = report_path(loop, slice_id, role, round_number)
+    items = data_records(data, role, None, round_number)
+    # The lock keeps two different reports for one round from both passing the check below.
+    lock = os.open(loop, os.O_RDONLY)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if path.exists():
+            if json.loads(path.read_text()) == data:
+                return f"already handed in as {path}; nothing written"
+            raise CliError(f"round {round_number} of {slice_id} was already handed in by the {role} with other content, in {path}; nothing was written")
+        # Records first: after a crash before the file exists, the same submit writes only what is missing.
+        written, skipped = append_records(loop, [(kind, by, slice_id, None, fields) for kind, by, fields in items], skip_duplicates=True)
+        path.parent.mkdir(exist_ok=True)
+        draft = path.with_suffix(".tmp")
+        draft.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+        draft.replace(path)
+    finally:
+        os.close(lock)
+    return f"stored {path}; {len(written)} records: " + " ".join(r["id"] for r in written) + (f"; skipped {skipped} already in the log" if skipped else "")
+
+
+@app.command(epilog="Example: slices submit <loop> S3 --role coder --round 1 report.json")
+def submit(
+    loop: Annotated[Path, typer.Argument(help="The loop folder")],
+    slice_id: Annotated[str, typer.Argument(help="Slice id or its bare S<n>")],
+    report: Annotated[str, typer.Argument(help="JSON report file, or - for stdin")],
+    role: Annotated[Role, typer.Option("--role")],
+    round_number: Annotated[int, typer.Option("--round", min=1)],
+) -> None:
+    """Hand in a coder or reviewer report: validate it, store it in <loop>/reports/ and write its records.
+
+    A refusal exits 2, names each wrong field and writes nothing.
+    """
+    try:
+        text = sys.stdin.read() if report == "-" else Path(report).expanduser().read_text()
+        print(hand_in(loop.expanduser(), slice_id, role, round_number, text))
+    except (CliError, OSError) as error:
+        raise Refused(str(error)) from None
+
+
+@app.command()
+def schema(role: Annotated[Role, typer.Argument()]) -> None:
+    """Print schemas/<role>.json as the report models generate it."""
+    print(json.dumps(report_schema(SUBMISSIONS[role]), indent=2, sort_keys=True, ensure_ascii=False))
+
+
+def locked_decisions(loop: Path) -> str:
+    """The `Locked decisions` paragraph or section of plan.md, verbatim."""
+    lines = (loop / "plan.md").read_text().splitlines()
+    for start, line in enumerate(lines):
+        if found := LOCKED.match(line):
+            ends = ("#",) if found[1].startswith("#") else ("#", "**")
+            end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith(ends)), len(lines))
+            return "\n".join(lines[start:end]).rstrip()
+    return "None in plan.md."
+
+
+def brief_text(loop: Path, slice_token: str, role: Role, round_number: int, worktree: Path, base: str | None, head: str | None) -> str:
+    if not loop.is_dir():
+        raise CliError(f"no loop folder {loop}")
+    slice_id = resolve_slice(loop, slice_token)
+    block = "\n".join(slice_block(loop, slice_id)).rstrip()
+    if not any(AC_ANY.match(line) for line in block.splitlines()):
+        raise CliError(f"the {slice_id} block of plan.md has no acceptance criteria (`- AC1: ...` lines); write them first")
+    findings = None
+    if round_number > 1:
+        previous = report_path(loop, slice_id, Role.REVIEWER, round_number - 1)
+        if not previous.is_file():
+            raise CliError(f"no reviewer report of round {round_number - 1} at {previous}; hand it in with `slices submit` first")
+        findings = json.loads(previous.read_text())["findings"]
+    folder = loop / "scratch" / slice_id / f"{role}-r{round_number}"
+    command = shlex.join([str(Path(__file__).resolve()), "submit", str(loop), slice_id, "--role", role, "--round", str(round_number), str(folder / "report.json")])
+    parts = [
+        "\n".join(
+            [
+                f'Slice {slice_id} of epic "{loop.name}"',
+                f"Loop folder: {loop}",
+                f"Role: {role}, round {round_number}",
+                f"Worktree: {worktree}",
+                *([f"Base commit: {base}"] if base else []),
+                *([f"Head commit: {head}"] if head else []),
+                f"Scratch folder: {folder} (write every script and scratch file there)",
+            ]
+        ),
+        "## Slice, verbatim from plan.md",
+        block,
+        "## Locked decisions",
+        locked_decisions(loop),
+        *([f"## Open findings of round {round_number - 1}", json.dumps(findings, indent=2, ensure_ascii=False)] if findings is not None else []),
+        "## Report",
+        f"Write your report as JSON to {folder / 'report.json'}, in the format of {SCHEMAS / f'{role}.json'}. Then hand it in; a refusal names each field to fix:",
+        f"    {command}",
+    ]
+    folder.mkdir(parents=True, exist_ok=True)
+    return "\n\n".join(parts)
+
+
+@app.command(epilog="Example: slices brief <loop> S3 --role reviewer --round 1 --worktree <path> --base <sha> --head <sha>")
+def brief(
+    loop: Annotated[Path, typer.Argument(help="The loop folder")],
+    slice_id: Annotated[str, typer.Argument(help="Slice id or its bare S<n>")],
+    role: Annotated[Role, typer.Option("--role")],
+    round_number: Annotated[int, typer.Option("--round", min=1)],
+    worktree: Annotated[Path, typer.Option("--worktree", help="Where the agent works")],
+    base: Annotated[str | None, typer.Option("--base", help="Commit the slice starts from")] = None,
+    head: Annotated[str | None, typer.Option("--head", help="Commit to review")] = None,
+) -> None:
+    """Print the brief of one agent: the plan block, locked decisions, places, open findings and the submit command."""
+    try:
+        print(brief_text(loop.expanduser().absolute(), slice_id, role, round_number, worktree.expanduser().absolute(), base, head))
+    except CliError as error:
+        raise Refused(str(error)) from None
+
+
 def main() -> None:
     try:
         code = app(standalone_mode=False)
@@ -1614,6 +1951,9 @@ def main() -> None:
     except typer.Abort:
         print("slices: aborted", file=sys.stderr)
         sys.exit(1)
+    except Refused as error:
+        print(f"slices: {error}", file=sys.stderr)
+        sys.exit(2)
     except CliError as error:
         print(f"slices: {error}", file=sys.stderr)
         sys.exit(1)

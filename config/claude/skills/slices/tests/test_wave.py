@@ -19,7 +19,7 @@ const seen = []
 const agent = async (prompt, opts) => {
   seen.push({ agentType: opts.agentType, schema: opts.schema })
   if (opts.agentType === 'coder')
-    return { acceptance: [], files_changed: ['a'], red_run: [], characterization: [], new_test_files: [], head: 'h1', branch: 'b', worktree_path: '/w', decisions: [], not_checked: '', signals: [] }
+    return input.coded || { acceptance: [], files_changed: ['a'], red_run: [], characterization: [], new_test_files: [], head: 'h1', branch: 'b', worktree_path: '/w', decisions: [], not_checked: '', signals: [] }
   return { acceptance: [{ id: 'AC1', pass: true, evidence: 'x' }], findings: [], rules_read: [], probes: [{ target: 't', location: 'l', inputs: 'i', result: 'r' }], verdict: 'ship', verdict_line: 'Verdict: ship', not_checked: '', signals: [] }
 }
 const pipeline = async (items, fn) => Promise.all(items.map(fn))
@@ -36,10 +36,10 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def run_wave(args: dict) -> dict:
+def run_wave(args: dict, coded: dict | None = None) -> dict:
     done = subprocess.run(
         ["node", "-e", DRIVER],
-        input=json.dumps({"script": str(WAVE), "args": args}),
+        input=json.dumps({"script": str(WAVE), "args": args, "coded": coded}),
         capture_output=True,
         text=True,
     )
@@ -89,3 +89,22 @@ def test_a_slice_with_no_rehearsal_record_is_refused():
         "S1-first" in run_wave(args)["error"]
         and "slices rehearse" in run_wave(args)["error"]
     )
+
+
+@pytest.mark.parametrize(
+    ("proof", "status"),
+    [
+        ({"file": "a/tests/test_x.py", "test": "test_x.py (before any code)"}, "done"),
+        ({"file": "a/tests/test_y.py", "test": "a/tests/test_x.py"}, "blocked"),
+    ],
+)
+def test_a_new_test_file_is_proven_by_the_file_of_its_proof(proof, status):
+    coded = {
+        "acceptance": [], "files_changed": ["a"], "characterization": [],
+        "red_run": [{**proof, "command": "c", "output": "o"}],
+        "new_test_files": ["a/tests/test_x.py"], "head": "h1", "branch": "b",
+        "worktree_path": "/w", "decisions": [], "not_checked": "", "signals": [],
+    }  # fmt: skip
+    schemas = {"coder": load_schema("coder"), "reviewer": load_schema("reviewer")}
+    out = run_wave(wave_args(schemas=schemas), coded)
+    assert out["result"]["slices"][0]["status"] == status

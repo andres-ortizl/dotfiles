@@ -33,6 +33,11 @@
       "description": "New tests that pin behaviour the slice keeps: the mutant applied to HEAD and the failing output with it.",
       "items": {
         "properties": {
+          "file": {
+            "description": "The test file this item proves, spelled as in new_test_files.",
+            "minLength": 1,
+            "type": "string"
+          },
           "mutant": {
             "type": "string"
           },
@@ -44,6 +49,7 @@
           }
         },
         "required": [
+          "file",
           "test",
           "mutant",
           "output"
@@ -103,7 +109,13 @@
           "command": {
             "type": "string"
           },
+          "file": {
+            "description": "The test file this item proves, spelled as in new_test_files.",
+            "minLength": 1,
+            "type": "string"
+          },
           "output": {
+            "description": "The failing line of the run.",
             "type": "string"
           },
           "test": {
@@ -111,6 +123,7 @@
           }
         },
         "required": [
+          "file",
           "test",
           "command",
           "output"
@@ -147,12 +160,12 @@
   "required": [
     "acceptance",
     "files_changed",
-    "red_run",
-    "characterization",
     "new_test_files",
     "decisions",
     "not_checked",
-    "signals"
+    "signals",
+    "red_run",
+    "characterization"
   ],
   "type": "object"
 }
