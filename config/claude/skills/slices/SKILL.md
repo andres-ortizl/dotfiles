@@ -73,7 +73,7 @@ Stop and ask only at these gates:
 
 ## run `<wave>`
 
-Run one slice inline (coder, then reviewer) when the wave has one slice. Run a wave of two or more through the saved workflow:
+Run one slice inline (coder, then reviewer) when the wave has one slice. Run a wave of two or more through the saved workflow. A wave starts when the slices it depends on passed their local review, from their local branches, not at a push or a merge:
 
 ```
 Workflow({ name: "slices-wave", args: { epic, repo_path, loop_dir, wave, schemas: { coder, reviewer }, slices: [ { id, goal, out_of_scope, acceptance: [{id, command, expected}], touches, isolation, rehearsal } ] } })
@@ -94,11 +94,11 @@ Workflow({ name: "slices-wave", args: { epic, repo_path, loop_dir, wave, schemas
 
 ## ship (after the local reviews)
 
-Build and review every slice locally first: push nothing until each slice of the delivery has its reviewer's pass and you checked its evidence. Then one agent, the consolidator (the main agent unless you name another), ships them; coders never push. The repository's `profiles/<repo>/profile.toml` sets the delivery, and `slices brief`, `row` and `status` apply it: `stack` (the default, at most 5 PRs: one per slice, pushed together as a `gh stack`) or `single` (one PR with every slice of the epic). The user merges, unless the slice's **Merge** line says `auto`.
+Build and review every slice locally first: push nothing until each slice of the delivery has its reviewer's pass and you checked its evidence. Then the supervisor (the consolidator: the main agent unless you name another) ships them and does the general reconciliation: it hands out comments, resolves conflicts between slices, restacks and pushes once per round. Each PR's own comments and red checks go to a subagent, the one that coded that slice; coders never push. The repository's `profiles/<repo>/profile.toml` sets the delivery, and `slices brief`, `row` and `status` apply it: `stack` (the default: one PR per slice, pushed together as a `gh stack` of at most 10 unmerged PRs; a larger epic ships in successive stacks, each reviewed locally first) or `single` (one PR with every slice of the epic). The user merges, unless the slice's **Merge** line says `auto`.
 
-1. Push the branches once, bottom up, and open the PRs against the base the repository's CLAUDE.md or CONTRIBUTING.md names, with the repository's `pr` skill when it has one, otherwise `gh pr create --body-file`. With a **Linear** ticket, put its ID in the branch name and the PR body. A slice reviewer's pass is the review before a PR that holds only that slice's commits; any other PR gets a reviewer pass on its whole diff first. Link each PR in `loop.md` and set the status to `pr`.
+1. Push the branches once, bottom up, and open the PRs against the base the repository's CLAUDE.md or CONTRIBUTING.md names, with the repository's `pr` skill when it has one, otherwise `gh pr create --body-file`. For `single`, first join the slices' branches in order into one branch without squashing, so each slice keeps its commits, and open one PR. With a **Linear** ticket, put its ID in the branch name and the PR body. A slice reviewer's pass is the review before a PR that holds only that slice's commits; any other PR gets a reviewer pass on its whole diff first. Link each PR in its slice's row (`single`: the one PR in every row) and set the status to `pr`.
 2. Wait for CI with `slices status <PR>... --wait`. Then set the status to `bot-review` and give each red check (with the repository's CI skill, such as `react-to-pipelines`) and each review-bot comment (with its skill, such as `react-to-greptile`) to the agent that coded that slice, resumed with its context, in its own worktree. If it cannot be resumed, a new coder gets `slices brief` plus the comments. A comment that belongs to a lower slice goes to that slice's agent; in `single`, the commit that wrote the commented line names the slice.
-3. Once per round, restack from the bottom up and push the whole stack. Send every fix that changes logic to that slice's reviewer before that push.
+3. Once per round, restack from the bottom up and push the whole stack; in `single`, bring the fixes into the joined branch and push it once. Send every fix that changes logic to that slice's reviewer before that push.
 4. Set the status to `ready` when `slices status` shows `ready` true, and tell the user. Otherwise fix what its `blockers` name. A 3/5 counts only when the user accepts it for that PR; record it as `decided`.
 5. With `Merge: auto` and `ready` true, run `gh pr merge <n> --repo <repo> --merge --match-head-commit <full head SHA from `gh pr view <n> --json headRefOid`>`, then run `land`. In a stack, merge the bottom PR first, then run `slices status` again for the next one. With `Merge: manual`, stop at `ready`.
 
@@ -109,7 +109,7 @@ Run it when the user says a slice's PR merged.
 1. Run `slices status` and check that the PR shows `merged`. If it does not, say so and stop.
 2. Set the slice to `merged` in `loop.md` and record the merge commit as an `event`. Run `slices scratch <loop dir> <slice> --clean`. Check its **Linear** ticket: Linear's integration usually moves it to Done on merge; if it did not, set Done with the Linear MCP.
 3. When the slice has its own worktree, stop its stack the way the repository's profile says, then remove the worktree and its local branch. Before you remove anything, check that `git status --porcelain` in the worktree prints nothing; if it prints anything, keep the worktree and report the files.
-4. Name the next wave whose slices the merge unblocked, or say that the loop has only the retro left.
+4. Name the next stack, or say that the loop has only the retro left.
 
 ## retro
 

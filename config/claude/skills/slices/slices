@@ -178,7 +178,7 @@ class DeliveryModel(BaseModel):
 
 class StackDelivery(DeliveryModel):
     mode: Literal["stack"]
-    max_prs: int = Field(5, ge=1)
+    max_prs: int = Field(10, ge=1)
 
     @property
     def limit(self) -> int:
@@ -198,13 +198,30 @@ class Profile(BaseModel):
     """profiles/<repo>/profile.toml: a key the tool does not know is refused, never ignored."""
 
     model_config = ConfigDict(strict=True, extra="forbid")
+    artifacts: list[str] = Field(default_factory=list, description="Other folder names under ~/.artifacts that are this repository.")
     delivery: Annotated[StackDelivery | SingleDelivery, Field(discriminator="mode")] = StackDelivery(mode="stack")
 
 
+def load_profile(path: Path) -> Profile:
+    try:
+        return Profile.model_validate(tomllib.loads(path.read_text()))
+    except ValidationError as error:
+        found = "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in error.errors())
+        raise CliError(f"{path} is refused: {found}") from None
+    except ValueError as error:
+        raise CliError(f"{path} is not TOML: {error}") from None
+
+
 def repo_profile(loop: Path) -> Path:
-    """The profile folder of the repository a loop folder belongs to: <repo>/loops/<epic>."""
+    """The profile folder of a loop's repository, <repo>/loops/<epic>: the one named <repo> or listing it in `artifacts`."""
     profiles = Path(os.environ.get("SLICES_PROFILES") or SCHEMAS.parents[2] / "profiles")
-    return profiles / loop.resolve().parent.parent.name
+    name = loop.resolve().parent.parent.name
+    claims = {path.parent for path in profiles.glob("*/profile.toml") if name in load_profile(path).artifacts}
+    if (profiles / name).is_dir():
+        claims.add(profiles / name)
+    if len(claims) > 1:
+        raise CliError(f"more than one profile claims `{name}`: {', '.join(map(str, sorted(claims)))}; keep one")
+    return claims.pop() if claims else profiles / name
 
 
 def read_delivery(loop: Path) -> tuple[StackDelivery | SingleDelivery, str]:
@@ -212,13 +229,7 @@ def read_delivery(loop: Path) -> tuple[StackDelivery | SingleDelivery, str]:
     path = repo_profile(loop) / "profile.toml"
     if not path.is_file():
         return Profile().delivery, f"the default, no {path}"
-    try:
-        return Profile.model_validate(tomllib.loads(path.read_text())).delivery, f"set by {path}"
-    except ValidationError as error:
-        found = "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in error.errors())
-        raise CliError(f"{path} is refused: {found}") from None
-    except ValueError as error:
-        raise CliError(f"{path} is not TOML: {error}") from None
+    return load_profile(path).delivery, f"set by {path}"
 
 
 def delivery_line(delivery: dict[str, Any]) -> str:
@@ -228,19 +239,23 @@ def delivery_line(delivery: dict[str, Any]) -> str:
 def delivery_rule(loop: Path) -> str:
     delivery, source = read_delivery(loop)
     shape = (
-        f"one PR with every slice of the epic ({delivery.reason})"
+        f"one PR with every slice of the epic ({delivery.reason}), pushed once every slice passed its local review"
         if isinstance(delivery, SingleDelivery)
-        else "one PR per slice, pushed together as a `gh stack`"
+        else "one PR per slice, pushed together as a `gh stack` once each of them passed its local review; a larger epic ships in successive stacks"
     )
     bot = f" Review bot: {delivery.bot}." if delivery.bot else ""
     return (
-        f"{delivery_line(delivery.model_dump())} ({source}): {shape}, once every slice passed its local review.{bot} "
+        f"{delivery_line(delivery.model_dump())} ({source}): {shape}.{bot} "
         "Do not push: the consolidator pushes."
     )
 
 
-def pr_refs(text: str) -> set[tuple[str, int]]:
-    return {(f"{o}/{r}", int(n)) for o, r, n in PR_URL.findall(text)}
+def pr_refs(text: str) -> dict[tuple[str, int], tuple[str, int]]:
+    """The PRs linked in a text, keyed without letter case as GitHub reads them, each with its first spelling."""
+    found: dict[tuple[str, int], tuple[str, int]] = {}
+    for owner, repo, number in PR_URL.findall(text):
+        found.setdefault((f"{owner}/{repo}".lower(), int(number)), (f"{owner}/{repo}", int(number)))
+    return found
 
 
 def parse_targets(targets: list[str]) -> tuple[Path | None, list[tuple[str, int]]]:
@@ -250,7 +265,7 @@ def parse_targets(targets: list[str]) -> tuple[Path | None, list[tuple[str, int]
         loop = first / "loop.md" if first.is_dir() else first
         if not loop.is_file():
             raise CliError(f"no loop.md at {loop}; pass the loop folder or PR references")
-        return loop, sorted(pr_refs(loop.read_text()), key=lambda ref: ref[1])
+        return loop, sorted(pr_refs(loop.read_text()).values(), key=lambda ref: ref[1])
     refs: list[tuple[str, int]] = []
     for target in targets:
         if short := PR_SHORT.match(target):
@@ -512,7 +527,7 @@ def slice_rows(loop: Path | None) -> list[dict[str, str]]:
 def assign_slices(statuses: list[PrStatus], rows: list[dict[str, str]]) -> None:
     for status in statuses:
         for row in rows:
-            if (status.repo, status.pr) in pr_refs(row.get("PR", "")):
+            if (status.repo.lower(), status.pr) in pr_refs(row.get("PR", "")):
                 status.slice = row["Slice"]
                 break
 
@@ -1732,7 +1747,8 @@ def row(
 
     The key is the whole first cell, or the part of a slugged id before its first hyphen (S1 for S1-first-thing).
     A Status value must be one of: """ + ", ".join(STATUSES) + """.
-    A PR value that adds a PR over the delivery limit of the repository's profile.toml is refused.
+    A PR is written as its URL. A value that takes the count over the delivery limit of the repository's
+    profile.toml is refused: a stack counts the rows not merged, `single` every row.
     """
     if not file.is_file():
         raise CliError(f"no file {file}")
@@ -1760,18 +1776,26 @@ def row(
         raise CliError(f"status '{value}' is not one of: {', '.join(STATUSES)}")
     updated = cells(lines[matches[0]])
     if column == "PR":
+        if re.search(r"#\d", value) and not PR_URL.search(value):
+            raise CliError(f"refused: write the PR as its URL, https://github.com/<owner>/<repo>/pull/<n>; `{value}` alone is not counted")
         delivery, source = read_delivery(file.resolve().parent)
         table = {}
         for i in range(header + 2, len(lines)):
             if not lines[i].startswith("|"):
                 break
-            table[i] = pr_refs(dict(zip(names, cells(lines[i]))).get("PR", ""))
-        held = set().union(*table.values())
-        table[matches[0]] = pr_refs(value)
-        after = set().union(*table.values())
-        # A loop that already holds more than the limit still takes its own PRs; only one more is refused.
-        if pr_refs(value) - held and len(after) > delivery.limit:
-            raise CliError(f"refused: the loop would hold {len(after)} PRs and delivery `{delivery.mode}` allows {delivery.limit} PRs, {source}")
+            table[i] = dict(zip(names, cells(lines[i])))
+
+        def held() -> set[tuple[str, int]]:
+            # A merged stack leaves room for the next one; `single` is one PR for the whole epic.
+            return {ref for entry in table.values() if delivery.mode == "single" or entry.get("Status") != "merged" for ref in pr_refs(entry.get("PR", ""))}
+
+        before = len(held())
+        table[matches[0]]["PR"] = value
+        after = len(held())
+        # A loop already over the limit still takes its own PRs; only a change that adds one is refused.
+        if after > max(before, delivery.limit):
+            counted = "PRs" if delivery.mode == "single" else "unmerged PRs"
+            raise CliError(f"refused: the loop would hold {after} {counted} and delivery `{delivery.mode}` allows {delivery.limit} PRs, {source}")
     updated[names.index(column)] = value.replace("|", "\\|")
     lines[matches[0]] = "| " + " | ".join(updated) + " |"
     file.write_text("\n".join(lines))
