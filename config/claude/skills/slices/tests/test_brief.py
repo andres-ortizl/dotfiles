@@ -582,3 +582,17 @@ def test_a_ship_that_leaves_a_criterion_of_the_plan_out_is_refused(tmp_path):
     assert submit(loop, {**review, "acceptance": both}, "reviewer", 1).returncode == 0
     fix = {**review, "verdict": "fix", "round": 2}
     assert submit(loop, fix, "reviewer", 2).returncode == 0
+
+
+def test_the_first_coder_brief_keeps_the_other_fields_of_the_plan(tmp_path):
+    block = RULED.replace(
+        "- **Acceptance:**",
+        "- **Touches:** `a.py`,\n  its tests.\n- **Paid check, 2 USD:** run it.\n- **Acceptance:**",
+    )
+    loop = ruled(tmp_path, block)
+    fix_review(loop)
+    out = brief(loop, "coder", 1).stdout
+    notes = "## Also in the plan\n\n- Touches: `a.py`,\n  its tests.\n\n## Steps"
+    assert notes in out, out
+    assert "- [ ] Paid check, 2 USD: run it." in out
+    assert "## Also in the plan" not in brief(loop, "coder", 2).stdout

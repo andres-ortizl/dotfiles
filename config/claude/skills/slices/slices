@@ -2167,6 +2167,9 @@ def plan_errors(slice_id: str, block: list[str]) -> list[str]:
     ]
 
 
+CHECKS = ("paid check", "checked by hand")
+
+
 def section(title: str, *lines: str) -> str:
     return "\n".join([title, "", *lines])
 
@@ -2252,6 +2255,10 @@ def brief_text(ask: Brief) -> str:
     if role == Role.CODER and round_number == 1:
         if design := whole("Design"):
             parts.append(section("## Design", *design))
+        printed = ("", "Goal", "Constraints", "Out of scope", "Design", "Acceptance")
+        rest = [name for name in fields if name not in printed and not name.lower().startswith(CHECKS)]
+        if notes := [line for name in rest for line in (f"- {name}: {fields[name][0]}".rstrip(), *(f"  {under}" for under in fields[name][1] if under))]:
+            parts.append(section("## Also in the plan", *notes))
     else:
         parts.append(section("## Design", f"[plan.md]({loop / 'plan.md'}), the `{slice_id}` block."))
 
@@ -2296,7 +2303,7 @@ def brief_text(ask: Brief) -> str:
     checks = [f"- [ ] {first}"] if first else []
     checks += [re.sub(r"^- (?=AC\d)", "- [ ] ", line) if line.startswith("- AC") else f"  {line}" for line in under if line]
     for name, (first, under) in fields.items():
-        if name.lower().startswith(("paid check", "checked by hand")):
+        if name.lower().startswith(CHECKS):
             checks.append(f"- [ ] {name}: {first}".rstrip())
             checks += [f"  {line}" for line in under if line]
     parts.append(section("## Done when", *checks, "- [ ] `submit` printed where it stored the report."))
