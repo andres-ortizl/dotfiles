@@ -1,0 +1,154 @@
+import json
+import subprocess
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+from slices.domain.errors import SlicesError
+from slices.domain.events import (
+    EVENT_TYPES,
+    Actor,
+    DecisionMade,
+    Draft,
+    Event,
+    FollowupOpened,
+    ItemClosed,
+    NoteAdded,
+    NoticeRaised,
+    Result,
+    Scope,
+)
+from slices.infrastructure.event_format import decode, encode, parse_data
+from slices.infrastructure.loop_folder import LoopFolder
+from slices.usecases.record_events import record_events
+
+NOW = datetime(2026, 12, 25, 10, 30, tzinfo=UTC)
+STORED = [
+    (
+        DecisionMade("a", over="b", why="c", revert="d", revises="L2"),
+        {"chosen": "a", "over": "b", "why": "c", "revert": "d", "revises": "L2"},
+    ),
+    (
+        NoticeRaised("a", Scope.TOOLING, fix="b"),
+        {"text": "a", "scope": "tooling", "fix": "b"},
+    ),
+    (FollowupOpened("a", "b.py:1"), {"finding": "a", "location": "b.py:1"}),
+    (
+        ItemClosed("L1", Result.DUPLICATE, ref="L2", why="c"),
+        {"closes": "L1", "result": "dup", "ref": "L2", "why": "c"},
+    ),
+    (NoteAdded("a", evidence="b"), {"text": "a", "evidence": "b"}),
+]
+
+
+@pytest.fixture
+def folder(loop_path: Path) -> LoopFolder:
+    return LoopFolder(loop_path)
+
+
+def note(folder: LoopFolder, text: str):
+    draft = Draft(NoteAdded(text), Actor.MAIN, "S1")
+    return record_events([draft], folder, lambda: NOW)
+
+
+@pytest.mark.parametrize(("data", "stored"), STORED)
+def test_the_stored_form_of_each_type(data, stored):
+    event = Event("L3", NOW, Actor.CODER, "S1-first", data)
+    line = encode(event, "/repo/loops/epic")
+    assert json.loads(line) == {
+        "specversion": "1.0",
+        "id": "L3",
+        "type": f"dev.slices.{data.type}",
+        "source": "/repo/loops/epic",
+        "subject": "S1-first",
+        "time": "2026-12-25T10:30:00Z",
+        "by": "coder",
+        "data": stored,
+    }
+    assert decode(line) == event
+
+
+def test_every_type_has_its_stored_form_pinned():
+    assert {data.type for data, _ in STORED} == set(EVENT_TYPES)
+
+
+def test_what_is_absent_is_not_stored():
+    line = encode(Event("L1", NOW, Actor.USER, None, NoteAdded("a")), "/r/loops/e")
+    stored = json.loads(line)
+    assert "subject" not in stored and stored["data"] == {"text": "a"}
+
+
+@pytest.mark.parametrize(
+    ("event_type", "values", "message"),
+    [
+        ("nope", {}, "unknown event type 'nope'; the types are decision.made"),
+        ("note.added", {"txt": "a"}, "no field txt; it takes text, evidence"),
+        ("note.added", {}, "text: Field required"),
+        ("notice.raised", {"text": "a", "scope": "x"}, "scope: Input should be"),
+    ],
+)
+def test_data_that_does_not_fit_its_type_is_refused(event_type, values, message):
+    with pytest.raises(SlicesError, match=message):
+        parse_data(event_type, values)
+
+
+def test_events_are_read_back_as_they_were_written(folder):
+    # These characters end a line for Python, but not for JSON.
+    texts = ["one", "two\nlines", "a\u2028b\x85c", "ñ"]
+    written = [event for text in texts for event in note(folder, text)]
+    assert list(folder.load().events) == written
+    assert folder.source == "/repo/loops/epic"
+
+
+def test_a_refused_event_leaves_the_file_as_it_was(folder):
+    note(folder, "one")
+    before = folder.log.read_text()
+    drafts = [
+        Draft(NoteAdded("two"), Actor.MAIN, "S1"),
+        Draft(ItemClosed("L9", Result.FIXED), Actor.MAIN),
+    ]
+    with pytest.raises(SlicesError, match="no event L9"):
+        record_events(drafts, folder, lambda: NOW)
+    assert folder.log.read_text() == before
+
+
+@pytest.mark.parametrize(
+    ("damage", "message"),
+    [
+        ('{"a": 1}\n', r"events.jsonl:2: .*Field required"),
+        ("not json\n", r"events.jsonl:2: Invalid JSON"),
+        ('{"specversion": "1.0"', "the last line is cut"),
+    ],
+)
+def test_a_damaged_file_is_reported_and_never_extended(folder, damage, message):
+    note(folder, "one")
+    with folder.log.open("a") as log:
+        log.write(damage)
+    before = folder.log.read_text()
+    for action in (folder.load, lambda: note(folder, "two")):
+        with pytest.raises(SlicesError, match=message):
+            action()
+    assert folder.log.read_text() == before
+
+
+def test_a_folder_without_a_plan_is_not_a_loop(tmp_path):
+    with pytest.raises(SlicesError, match="has no plan.md"):
+        LoopFolder(tmp_path)
+
+
+def test_twenty_processes_write_at_once(folder):
+    command = [str(Path(sys.executable).parent / "slices"), "record", str(folder.path)]
+    writers = [
+        subprocess.Popen(
+            [*command, "note.added", "--slice", "S1", f"text=writer {number}"],
+            stdout=subprocess.DEVNULL,
+        )
+        for number in range(20)
+    ]
+    assert [writer.wait() for writer in writers] == [0] * 20
+    events = folder.load().events
+    assert [event.id for event in events] == [f"L{n}" for n in range(1, 21)]
+    texts = {event.data.text for event in events if isinstance(event.data, NoteAdded)}
+    assert texts == {f"writer {number}" for number in range(20)}

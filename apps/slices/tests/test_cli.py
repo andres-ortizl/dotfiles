@@ -133,8 +133,74 @@ def test_run_at_sha_runs_the_tests_of_the_worktree_that_it_is_told_to(project, s
     assert code == 1 and "1 failed" in out
 
 
+@pytest.fixture
+def loop(loop_path, slices) -> str:
+    """A loop with a decision, a closed notice and an open follow-up."""
+    path = str(loop_path)
+    for arguments in (
+        ("decision.made", "--slice", "S1", "--by", "user", "chosen=a=b"),
+        ("notice.raised", "--slice", "plan", "text=slow", "scope=repo", "fix=cache"),
+        ("item.closed", "closes=L2", "result=dropped", "why=rare"),
+        ("followup.opened", "--slice", "S2", "finding=a name", "location=a.py:3"),
+    ):
+        assert slices("record", path, *arguments)[0] == 0
+    return path
+
+
+def test_log_prints_a_line_per_event(loop, slices):
+    lines = slices("log", loop)[1].splitlines()
+    days = {line.split()[2] for line in lines}
+    assert len(days) == 1
+    assert [line.replace(days.copy().pop(), "DAY") for line in lines] == [
+        "- L1 DAY S1-first decision.made (user): a=b",
+        "- L2 DAY plan notice.raised (main): [repo] slow -> cache [dropped by L3]",
+        "- L3 DAY plan item.closed (main): closes L2: dropped rare",
+        "- L4 DAY S2-second followup.opened (main): a name (a.py:3)",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("filters", "ids"),
+    [
+        (["--type", "decision.made"], ["L1"]),
+        (["--slice", "S2"], ["L4"]),
+        (["--id", "L3"], ["L3"]),
+        (["--open"], ["L4"]),
+        (["--since", "2020-01-01"], ["L1", "L2", "L3", "L4"]),
+        (["--since", "2999-01-01"], []),
+        (["--type", "notice.raised", "--open"], []),
+    ],
+)
+def test_log_filters(loop, slices, filters, ids):
+    _, out, _ = slices("log", loop, "--json", *filters)
+    assert [json.loads(line)["id"] for line in out.splitlines()] == ids
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        (["note.added", "text=a"], "--slice is required"),
+        (["note.added", "--slice", "S1", "text"], "'text' is not field=value"),
+        (["note.added", "--slice", "S1", "text=a", "text=b"], "text is given twice"),
+    ],
+)
+def test_record_refuses_what_it_cannot_read(loop, slices, arguments, message):
+    code, _, err = slices("record", loop, *arguments)
+    assert code == 1 and message in err
+
+
+def test_log_refuses_a_type_that_does_not_exist(loop, slices):
+    assert "unknown event type" in slices("log", loop, "--type", "signal")[2]
+
+
+def test_record_help_lists_the_types_with_their_fields(slices):
+    out = slices("record", "--help")[1]
+    assert "decision.made: chosen [over] [why] [revert] [revises]" in out
+    assert "notice.raised: text scope [fix]" in out
+
+
 def test_help(slices):
     assert "run-at-sha" in slices()[1]
-    for command in ("status", "run-at-sha"):
+    for command in ("record", "log", "status", "run-at-sha"):
         code, out, _ = slices(command, "--help")
         assert code == 0 and out.count("Example:") == 1

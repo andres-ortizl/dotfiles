@@ -2,7 +2,7 @@ from conftest import FAILED, HEAD, RUNNING, pull_request
 from rich.console import Console
 
 from slices.domain.pull_request import BotReview, State, assess
-from slices.rendering import (
+from slices.rendering.pull_requests import (
     assessment_json,
     assessment_line,
     assessment_table,

@@ -1,0 +1,95 @@
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
+from datetime import datetime
+
+from slices.domain.errors import SlicesError
+from slices.domain.events import (
+    Actor,
+    DecisionMade,
+    Draft,
+    Event,
+    FollowupOpened,
+    ItemClosed,
+    NoticeRaised,
+    Result,
+)
+from slices.domain.plan import Plan
+
+NEEDS_REFERENCE = {Result.USED, Result.DUPLICATE, Result.ISSUE}
+ENDS_A_DECISION = {Result.VETOED, Result.DROPPED}
+
+
+@dataclass(frozen=True)
+class Loop:
+    """A plan and what happened to it. An event enters only through `admit`."""
+
+    plan: Plan
+    events: tuple[Event, ...] = ()
+
+    def admit(self, drafts: Sequence[Draft], time: datetime) -> list[Event]:
+        """The events that the drafts become, in order; one that breaks a rule refuses them all."""
+        loop = self
+        for draft in drafts:
+            loop = replace(loop, events=(*loop.events, loop.accept(draft, time)))
+        return list(loop.events[len(self.events) :])
+
+    def accept(self, draft: Draft, time: datetime) -> Event:
+        slice_id = self.plan.slice_id(draft.slice) if draft.slice else None
+        match draft.data:
+            case DecisionMade() as decision:
+                self.check_decision(decision, draft.by)
+            case ItemClosed() as closing:
+                closed = self.check_closing(closing)
+                slice_id = slice_id or closed.slice
+        return Event(self.next_id(), time, draft.by, slice_id, draft.data)
+
+    def next_id(self) -> str:
+        last = max((int(event.id[1:]) for event in self.events), default=0)
+        return f"L{last + 1}"
+
+    def find(self, event_id: str) -> Event:
+        for event in self.events:
+            if event.id == event_id:
+                return event
+        raise SlicesError(f"no event {event_id}")
+
+    def closing_of(self, event: Event) -> Event | None:
+        for other in self.events:
+            if isinstance(other.data, ItemClosed) and other.data.closes == event.id:
+                return other
+        return None
+
+    def is_open(self, event: Event) -> bool:
+        """True for a notice or a follow-up that nobody has closed."""
+        waits = isinstance(event.data, NoticeRaised | FollowupOpened)
+        return waits and self.closing_of(event) is None
+
+    def check_decision(self, decision: DecisionMade, by: Actor) -> None:
+        missing = [
+            name for name in ("over", "why", "revert") if not getattr(decision, name)
+        ]
+        if by is not Actor.USER and missing:
+            raise SlicesError(
+                f"a decision that is not the user's needs {', '.join(missing)}"
+            )
+        if decision.revises and not isinstance(
+            self.find(decision.revises).data, DecisionMade
+        ):
+            raise SlicesError(f"revises {decision.revises}, which is not a decision")
+
+    def check_closing(self, closing: ItemClosed) -> Event:
+        target = self.find(closing.closes)
+        if not isinstance(target.data, NoticeRaised | FollowupOpened | DecisionMade):
+            raise SlicesError(f"{target.id} is a {target.type}, which nobody closes")
+        if earlier := self.closing_of(target):
+            raise SlicesError(f"{target.id} is already closed by {earlier.id}")
+        is_decision = isinstance(target.data, DecisionMade)
+        if is_decision and closing.result not in ENDS_A_DECISION:
+            raise SlicesError(f"a decision is vetoed or dropped, not {closing.result}")
+        if closing.result is Result.VETOED and not is_decision:
+            raise SlicesError(f"only a decision is vetoed; {target.id} is not one")
+        if closing.result in NEEDS_REFERENCE and not closing.ref:
+            raise SlicesError(f"the result {closing.result} needs ref")
+        if closing.result is Result.DROPPED and not closing.why:
+            raise SlicesError("the result dropped needs why")
+        return target

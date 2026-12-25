@@ -12,6 +12,7 @@ ALLOWED = {
     "domain": {
         "collections.abc",
         "dataclasses",
+        "datetime",
         "enum",
         "re",
         "typing",
@@ -27,6 +28,8 @@ ALLOWED = {
     "usecases": {
         "collections.abc",
         "concurrent.futures",
+        "dataclasses",
+        "datetime",
         "pathlib",
         "time",
         "slices.domain",
@@ -39,6 +42,7 @@ ALLOWED = {
         "typing",
         "rich",
         "slices.domain",
+        "slices.usecases.queries",
     },
 }
 FILE_ACCESS = {

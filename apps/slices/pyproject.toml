@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Plan, run and track a change made of slices, with every fact in one event log per loop"
 requires-python = ">=3.14,<3.15"
 dependencies = [
+    "pydantic>=2,<3",
     "rich>=13,<16",
     "typer>=0.29,<1",
 ]

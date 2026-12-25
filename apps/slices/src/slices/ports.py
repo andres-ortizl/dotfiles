@@ -6,6 +6,8 @@ from pathlib import Path
 from typing import Protocol
 
 from slices.domain.errors import SlicesError
+from slices.domain.events import Event
+from slices.domain.loop import Loop
 from slices.domain.pull_request import (
     ParentPullRequest,
     PullRequest,
@@ -54,5 +56,16 @@ class PythonEnvironment(Protocol):
         """Run the worktree's own tests against the code in `source`, another checkout of it.
 
         Reports where each package comes from and returns pytest's exit code.
+        """
+        ...
+
+
+class LoopStore(Protocol):
+    def load(self) -> Loop: ...
+
+    def extend(self, change: Callable[[Loop], Sequence[Event]]) -> Sequence[Event]:
+        """Add the events that `change` makes from the loop as it is now.
+
+        No other writer gets in between, and when `change` raises nothing is written.
         """
         ...

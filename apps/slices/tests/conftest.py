@@ -2,6 +2,7 @@
 
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 
 import pytest
 from project import Project
@@ -79,3 +80,12 @@ def no_color(monkeypatch):
 @pytest.fixture(scope="session")
 def project(tmp_path_factory) -> Project:
     return Project(tmp_path_factory.mktemp("project").resolve() / "repo")
+
+
+@pytest.fixture
+def loop_path(tmp_path: Path) -> Path:
+    """A loop with two slices and no events."""
+    path = tmp_path / "repo/loops/epic"
+    path.mkdir(parents=True)
+    (path / "plan.md").write_text("# Epic\n### S1-first: One\n### S2-second: Two\n")
+    return path

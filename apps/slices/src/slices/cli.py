@@ -1,5 +1,8 @@
 import json
 import sys
+from collections.abc import Iterable
+from dataclasses import MISSING, fields
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
 
@@ -7,15 +10,21 @@ import typer
 from typer.exceptions import TyperException
 
 from slices.domain.errors import SlicesError
+from slices.domain.events import EVENT_TYPES, Actor, Draft
 from slices.domain.pull_request import parse_reference
+from slices.infrastructure.event_format import data_class, encode, parse_data
 from slices.infrastructure.git import GitRepository
 from slices.infrastructure.github import GitHub
+from slices.infrastructure.loop_folder import LoopFolder
 from slices.infrastructure.python_environment import UvEnvironment
-from slices.rendering import assessment_json, print_assessments
+from slices.rendering.events import entry_line
+from slices.rendering.pull_requests import assessment_json, print_assessments
 from slices.usecases.check_pull_requests import (
     check_pull_requests,
     wait_for_pull_requests,
 )
+from slices.usecases.queries import Entry, search_events
+from slices.usecases.record_events import record_events
 from slices.usecases.run_tests_at_commit import run_tests_at_commit
 
 EXIT_NOT_READY = 3
@@ -25,8 +34,103 @@ app = typer.Typer(
     add_completion=False,
     rich_markup_mode=None,
     pretty_exceptions_enable=False,
-    help="Pull request status, and tests against another commit's source.",
+    help="The facts of a loop, pull request status, and tests against another commit's source.",
 )
+
+
+LoopArgument = Annotated[Path, typer.Argument(help="The loop folder")]
+
+
+def event_types_help() -> str:
+    """The types and fields that `record` takes; brackets mark what may be left out."""
+    lines = []
+    for name, shape in EVENT_TYPES.items():
+        words = [
+            field.name if field.default is MISSING else f"[{field.name}]"
+            for field in fields(shape)
+        ]
+        lines.append(f"{name}: {' '.join(words)}")
+    return "\n\n".join(lines)
+
+
+def parse_fields(items: Iterable[str]) -> dict[str, str]:
+    found = {}
+    for item in items:
+        name, separator, value = item.partition("=")
+        if not separator:
+            raise SlicesError(f"'{item}' is not field=value")
+        if name in found:
+            raise SlicesError(f"{name} is given twice")
+        found[name] = value
+    return found
+
+
+@app.command(
+    help=f"Add one event to the loop and print it.\n\nThe types and their fields:\n\n{event_types_help()}",
+    epilog="Example: slices record <loop> decision.made --slice S3 chosen=routes over=types why=simpler revert='git revert'",
+)
+def record(
+    loop: LoopArgument,
+    event_type: Annotated[str, typer.Argument(metavar="TYPE", help="An event type")],
+    items: Annotated[
+        list[str], typer.Argument(metavar="FIELD=VALUE...", help="The event's data")
+    ],
+    slice_name: Annotated[
+        str | None,
+        typer.Option(
+            "--slice",
+            help="A slice id, its number (S3), or `plan` for the whole loop; item.closed takes the slice of what it closes",
+        ),
+    ] = None,
+    by: Annotated[Actor, typer.Option("--by", help="Who states the fact")] = Actor.MAIN,
+) -> None:
+    data = parse_data(event_type, parse_fields(items))
+    if slice_name is None and event_type != "item.closed":
+        raise SlicesError("--slice is required; use `plan` for the whole loop")
+    draft = Draft(data, by, None if slice_name == "plan" else slice_name)
+    (event,) = record_events([draft], LoopFolder(loop), lambda: datetime.now(UTC))
+    print(entry_line(Entry(event, None)))
+
+
+@app.command(
+    epilog="Example: slices log <loop> --type decision.made --slice S3",
+)
+def log(
+    loop: LoopArgument,
+    event_type: Annotated[
+        str | None, typer.Option("--type", help="Only this event type")
+    ] = None,
+    slice_name: Annotated[
+        str | None, typer.Option("--slice", help="Only this slice (id or number)")
+    ] = None,
+    event_id: Annotated[
+        str | None, typer.Option("--id", help="Only this event, such as L12")
+    ] = None,
+    since: Annotated[
+        datetime | None,
+        typer.Option("--since", formats=["%Y-%m-%d"], help="Only from this day on"),
+    ] = None,
+    only_open: Annotated[
+        bool, typer.Option("--open", help="Only notices and follow-ups nobody closed")
+    ] = False,
+    as_json: Annotated[
+        bool, typer.Option("--json", help="Print the stored events, one per line")
+    ] = False,
+) -> None:
+    """Print the events of a loop, oldest first."""
+    if event_type:
+        data_class(event_type)
+    folder = LoopFolder(loop)
+    entries = search_events(
+        folder.load(),
+        event_id=event_id,
+        event_type=event_type,
+        slice_name=slice_name,
+        since=since.date() if since else None,
+        only_open=only_open,
+    )
+    for entry in entries:
+        print(encode(entry.event, folder.source) if as_json else entry_line(entry))
 
 
 @app.command(epilog="Example: slices status owner/repo#12 owner/repo#13 --check --wait")
