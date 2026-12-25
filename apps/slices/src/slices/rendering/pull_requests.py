@@ -58,8 +58,12 @@ def assessment_json(assessment: Assessment) -> dict[str, Any]:
     }
 
 
+def uses_colour() -> bool:
+    return sys.stdout.isatty() and "NO_COLOR" not in os.environ
+
+
 def print_assessments(assessments: Sequence[Assessment]) -> None:
-    if sys.stdout.isatty() and "NO_COLOR" not in os.environ:
+    if uses_colour():
         Console().print(assessment_table(assessments))
         return
     for assessment in assessments:

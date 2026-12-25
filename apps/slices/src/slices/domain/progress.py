@@ -18,7 +18,7 @@ from slices.domain.events import (
     SliceFinished,
     SliceStopped,
 )
-from slices.domain.plan import Slice
+from slices.domain.plan import Check, Slice
 from slices.domain.report import Verdict
 
 MAX_ROUNDS = 3
@@ -105,6 +105,12 @@ class Progress:
         return None
 
     @property
+    def round(self) -> int:
+        """The last one that somebody started, 0 when nobody did."""
+        last = self.last_event(AssignmentIssued)
+        return (last.round or 0) if last else 0
+
+    @property
     def coding_round(self) -> int:
         """The round of the next coder: the same one until its report is in."""
         report = self.last_event(ReportSubmitted)
@@ -138,6 +144,16 @@ class Progress:
             if isinstance(event.data, SliceStopped):
                 return False
         return True
+
+    @property
+    def questions(self) -> list[Check]:
+        """What only the user can judge, until they decide something after the last review."""
+        for event in reversed(self.events):
+            if isinstance(event.data, DecisionMade) and event.by is Actor.USER:
+                return []
+            if isinstance(event.data, ReviewFinished):
+                break
+        return self.slice.for_the_user
 
     def passed_at(self, head: str) -> set[str]:
         """The checks of a refused report that need not run again at this commit."""

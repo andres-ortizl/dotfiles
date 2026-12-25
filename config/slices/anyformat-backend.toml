@@ -1,0 +1,6 @@
+immutable_paths = ["docs/adr"]
+
+[delivery]
+mode = "stack"
+max_prs = 10
+bot = "Greptile"

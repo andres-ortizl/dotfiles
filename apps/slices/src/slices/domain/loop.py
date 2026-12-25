@@ -34,6 +34,7 @@ from slices.domain.progress import (
     Progress,
     State,
 )
+from slices.domain.pull_request import parse_reference
 
 NEEDS_REFERENCE = {Result.USED, Result.DUPLICATE, Result.ISSUE}
 ABOUT_A_SLICE = (
@@ -198,7 +199,9 @@ class Loop:
             case ReviewFinished() as review:
                 self.check_assigned(progress, draft)
                 self.check_head(progress, review.head)
-            case PrOpened() if progress.state not in (State.PASSED, State.PR):
+            case PrOpened() as opened if parse_reference(
+                opened.pr
+            ) and progress.state not in (State.PASSED, State.PR):
                 raise SlicesError(
                     f"{slice_id} is {progress.state}; a PR follows a review that says `ship`"
                 )

@@ -145,6 +145,10 @@ class LoopStore(Protocol):
         """A folder for the files of an agent that nobody keeps."""
         ...
 
+    def clean(self, slice_id: str) -> None:
+        """Remove the scratch folder of a slice, and the outputs that a dead process left."""
+        ...
+
 
 class AgentStore(Protocol):
     """What we know of the agents that run now."""

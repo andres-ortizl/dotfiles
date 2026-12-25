@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>$name</title>
+<style>
+:root { color-scheme: light dark; --line: #8883; --quiet: #777; }
+body { font: 15px/1.5 system-ui, sans-serif; max-width: 1000px; margin: 0 auto; padding: 2rem 1rem; }
+h1 { font-weight: 500; margin: 0; }
+p { color: var(--quiet); margin: .3rem 0 1.5rem; }
+div { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; margin-bottom: 2rem; }
+th, td { border-bottom: 1px solid var(--line); padding: .5rem .7rem .5rem 0; text-align: left; vertical-align: top; }
+th { color: var(--quiet); font-weight: 500; }
+td:first-child, td b { white-space: nowrap; }
+b { font-weight: 500; }
+.merged, .done, .passed { color: light-dark(#15803d, #4ade80); }
+.blocked, .stopped, ul { color: light-dark(#b91c1c, #f87171); }
+.to-fix { color: light-dark(#b45309, #fbbf24); }
+ul:empty { display: none; }
+</style>
+</head>
+<body>
+<h1>$name</h1>
+<p>$summary. Delivery: $delivery. $when.</p>
+<ul>$blockers</ul>
+<div>$slices</div>
+<div>$prs</div>
+</body>
+</html>

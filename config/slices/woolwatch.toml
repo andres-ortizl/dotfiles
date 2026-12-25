@@ -1,0 +1,4 @@
+[delivery]
+mode = "single"
+reason = "one small CI machine"
+bot = "Kody"

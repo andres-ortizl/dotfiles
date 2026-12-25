@@ -1,5 +1,7 @@
 import json
 import os
+import shutil
+import time
 from collections.abc import Sequence
 from dataclasses import asdict, replace
 from pathlib import Path
@@ -10,6 +12,8 @@ from atelier.harness import CommandRun
 from slices.domain.assignment import Assignment, assignment_line, find_assignment
 from slices.domain.errors import SlicesError
 from slices.domain.redaction import Redactor
+
+KEPT_DAYS = 14
 
 
 def state_folder() -> Path:
@@ -52,6 +56,13 @@ class AgentFolder:
     def forget_running(self, runs: Sequence[CommandRun]) -> None:
         for run in runs:
             self.running_file(run).unlink(missing_ok=True)
+
+    def forget_old(self) -> None:
+        """An agent that stopped long ago does not come back."""
+        oldest = time.time() - KEPT_DAYS * 24 * 3600
+        for folder in self.root.glob("*"):
+            if folder.stat().st_mtime < oldest:
+                shutil.rmtree(folder, ignore_errors=True)
 
     def folder(self, agent: str) -> Path:
         return self.root / file_name(agent)

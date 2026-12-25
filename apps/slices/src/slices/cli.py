@@ -1,7 +1,7 @@
 import json
 import os
 import sys
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import MISSING, fields
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -13,18 +13,21 @@ from typer.exceptions import TyperException
 
 from slices.domain.errors import SlicesError
 from slices.domain.events import BY_HAND, Actor, Draft
-from slices.domain.pull_request import parse_reference
+from slices.domain.pull_request import Assessment, PullRequestRef, parse_reference
 from slices.domain.redaction import Redactor, known_secrets
 from slices.domain.report import CoderReport, ReviewerReport
+from slices.infrastructure.agent_folder import AgentFolder, state_folder
 from slices.infrastructure.event_format import data_class, encode, parse_data
 from slices.infrastructure.git import GitRepository
 from slices.infrastructure.github import GitHub
 from slices.infrastructure.loop_folder import LoopFolder
 from slices.infrastructure.python_environment import UvEnvironment
 from slices.infrastructure.report_format import parse_report
+from slices.infrastructure.repository_rules import load_rules, rules_folder
 from slices.infrastructure.shell import Bash
 from slices.rendering.assignment import assignment_text
 from slices.rendering.events import command_line, entry_line
+from slices.rendering.loop_status import loop_json, loop_page, print_loop
 from slices.rendering.pull_requests import assessment_json, print_assessments
 from slices.usecases.assign import assign
 from slices.usecases.check_pull_requests import (
@@ -36,6 +39,7 @@ from slices.usecases.record_events import record_events
 from slices.usecases.rehearse import rehearse, slices_to_rehearse
 from slices.usecases.run_tests_at_commit import run_tests_at_commit
 from slices.usecases.submit import open_task, submit_coder, submit_reviewer
+from slices.usecases.track import land, loop_status
 
 EXIT_NOT_READY = 3
 STATUS_SCHEMA = 3
@@ -199,12 +203,6 @@ def rehearse_command(
         list[str] | None,
         typer.Argument(metavar="[SLICE]...", help="Only these; without any, every one"),
     ] = None,
-    keep_paths: Annotated[
-        list[str] | None,
-        typer.Option(
-            "--immutable", help="A path that keeps old text; no check may search it"
-        ),
-    ] = None,
 ) -> None:
     """Run the checks of the plan before the work, to find now the ones that cannot run.
 
@@ -212,6 +210,7 @@ def rehearse_command(
     are in <loop>/evidence/rehearsal/. The checks marked (paid) and `pending user` do not run.
     """
     folder = open_loop(loop)
+    rules = load_rules(rules_folder(), folder.repository)
     refused = []
     for slice_id in slices_to_rehearse(folder.load().plan, names or []):
         try:
@@ -221,7 +220,7 @@ def rehearse_command(
                 loops=folder,
                 shell=Bash(),
                 clock=clock,
-                immutable=keep_paths or [],
+                immutable=rules.immutable_paths,
             )
             print(entry_line(Entry(event, None)), flush=True)
         except SlicesError as error:
@@ -293,14 +292,22 @@ def submit_command(
     print(entry_line(Entry(events[0], None)))
 
 
-@app.command(epilog="Example: slices status owner/repo#12 owner/repo#13 --check --wait")
+@app.command(
+    epilog="Example: slices status <loop>, or slices status owner/repo#12 owner/repo#13 --check --wait"
+)
 def status(
-    targets: Annotated[list[str], typer.Argument(help="PR URLs or owner/repo#N")],
+    targets: Annotated[
+        list[str],
+        typer.Argument(help="A loop folder, or PRs as URLs or owner/repo#N"),
+    ],
     as_json: Annotated[
         bool, typer.Option("--json", help="Print JSON instead of the table")
     ] = False,
     check: Annotated[
-        bool, typer.Option("--check", help="Exit 3 when any open PR is not ready")
+        bool,
+        typer.Option(
+            "--check", help="Exit 3 when an open PR is not ready or the loop is blocked"
+        ),
     ] = False,
     wait: Annotated[
         bool,
@@ -315,27 +322,74 @@ def status(
     interval: Annotated[
         int, typer.Option("--interval", help="Seconds between --wait polls")
     ] = 60,
+    page: Annotated[
+        Path | None,
+        typer.Option("--html", help="Also write the state of the loop as a page"),
+    ] = None,
 ) -> None:
-    """One result per PR: state, CI, review bot, threads, mergeability and every blocker.
+    """Where each slice of a loop is and what it waits for; or, for PRs, everything that blocks each one.
 
     A merged or closed PR has ready false and no blockers. A stale bot score is a note, not a blocker.
     base_moved means commits on the base since the PR's merge base touch a file the PR changes.
     """
-    refs = [parse_reference(target) for target in targets]
     host = GitHub()
-    if wait:
-        assessments = wait_for_pull_requests(
-            refs, host, timeout=timeout, interval=interval
-        )
+
+    def check_all(refs: Sequence[PullRequestRef]) -> Sequence[Assessment]:
+        if wait:
+            return wait_for_pull_requests(
+                refs, host, timeout=timeout, interval=interval
+            )
+        return check_pull_requests(refs, host)
+
+    loops = [target for target in targets if (Path(target) / "plan.md").is_file()]
+    if loops and len(targets) > 1:
+        raise SlicesError("give one loop folder, or only PRs")
+    if page and not loops:
+        raise SlicesError("--html is for a loop folder")
+    if not loops:
+        assessments = check_all([parse_reference(target) for target in targets])
+        if as_json:
+            prs = [assessment_json(assessment) for assessment in assessments]
+            print(json.dumps({"schema": STATUS_SCHEMA, "prs": prs}, indent=2))
+        else:
+            print_assessments(assessments)
+        blocked = False
     else:
-        assessments = check_pull_requests(refs, host)
-    if as_json:
-        prs = [assessment_json(assessment) for assessment in assessments]
-        print(json.dumps({"schema": STATUS_SCHEMA, "prs": prs}, indent=2))
-    else:
-        print_assessments(assessments)
-    if check and any(a.pull_request.is_open and not a.ready for a in assessments):
+        folder = open_loop(Path(loops[0]))
+        delivery = load_rules(rules_folder(), folder.repository).delivery
+        found = loop_status(folder.load(), check_all)
+        assessments, blocked = found.pull_requests, bool(found.blockers)
+        if page:
+            when = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M")
+            page.write_text(loop_page(folder.name, found, delivery, when), "utf-8")
+        if as_json:
+            data = {"schema": STATUS_SCHEMA, **loop_json(found, delivery)}
+            print(json.dumps(data, indent=2))
+        else:
+            print_loop(folder.name, found, delivery)
+    unready = any(a.pull_request.is_open and not a.ready for a in assessments)
+    if check and (blocked or unready):
         raise typer.Exit(EXIT_NOT_READY)
+
+
+@app.command("land", epilog="Example: slices land <loop>")
+def land_command(
+    loop: LoopArgument,
+    names: Annotated[
+        list[str] | None,
+        typer.Argument(metavar="[SLICE]...", help="Only these; else all with a PR"),
+    ] = None,
+) -> None:
+    """Close the slices whose PRs merged, and remove their scratch files.
+
+    It asks GitHub first. It does not remove worktrees: `wx rm <branch>` does.
+    """
+    events, waiting = land(names or [], open_loop(loop), GitHub(), clock)
+    for event in events:
+        print(entry_line(Entry(event, None)))
+    for line in waiting:
+        print(f"waits: {line}")
+    AgentFolder(state_folder(), Redactor()).forget_old()
 
 
 @app.command(

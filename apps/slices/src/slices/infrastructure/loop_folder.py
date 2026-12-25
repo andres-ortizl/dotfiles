@@ -1,4 +1,6 @@
 import fcntl
+import shutil
+import time
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
@@ -30,7 +32,7 @@ class LoopFolder:
         self.redactor = redactor
         self.log = self.path / "events.jsonl"
         self.outputs = self.path / "outputs"
-        self.source = f"/{self.path.parents[1].name}/loops/{self.path.name}"
+        self.source = f"/{self.repository}/loops/{self.path.name}"
 
     def load(self) -> Loop:
         if not self.log.is_file():
@@ -105,6 +107,17 @@ class LoopFolder:
         path = self.path / "scratch" / slice_id
         path.mkdir(parents=True, exist_ok=True)
         return path
+
+    def clean(self, slice_id: str) -> None:
+        shutil.rmtree(self.path / "scratch" / slice_id, ignore_errors=True)
+        yesterday = time.time() - 24 * 3600
+        for staged in self.outputs.glob(".*"):
+            if staged.stat().st_mtime < yesterday:
+                staged.unlink(missing_ok=True)
+
+    @property
+    def repository(self) -> str:
+        return self.path.parents[1].name
 
     def write(self, path: Path, text: str) -> None:
         try:

@@ -41,6 +41,7 @@ ALLOWED = {
     },
     "rendering": {
         "collections.abc",
+        "html",
         "importlib.resources",
         "os",
         "shlex",
@@ -50,7 +51,9 @@ ALLOWED = {
         "rich",
         "slices.domain",
         "slices.usecases.assign",
+        "slices.rendering",
         "slices.usecases.queries",
+        "slices.usecases.track",
     },
 }
 FILE_ACCESS = {
