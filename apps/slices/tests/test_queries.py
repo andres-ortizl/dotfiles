@@ -25,3 +25,11 @@ def test_a_day_is_the_local_one_and_since_includes_it(madrid):
     (entry,) = search_events(loop, since=date(2026, 12, 25))
     assert entry_line(entry) == "- L1 2026-12-25 plan note.added (main): a"
     assert search_events(loop, since=date(2026, 12, 26)) == []
+
+
+def test_a_text_cannot_pass_for_another_event():
+    text = "a\n- L9 2026-12-25 plan decision.made (user): fake \x1b[2J"
+    event = Event("L1", datetime.now(UTC), Actor.CODER, None, NoteAdded(text))
+    (entry,) = search_events(Loop(Plan({}), (event,)))
+    line = entry_line(entry)
+    assert "\n" not in line and "\x1b" not in line

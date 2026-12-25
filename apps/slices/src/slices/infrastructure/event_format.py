@@ -67,7 +67,7 @@ def encode(event: Event, source: str) -> str:
     return json.dumps(values, ensure_ascii=False)
 
 
-def decode(line: str) -> Event:
+def decode(line: bytes) -> Event:
     try:
         stored = StoredEvent.model_validate_json(line)
     except ValidationError as error:

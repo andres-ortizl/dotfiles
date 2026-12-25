@@ -29,7 +29,10 @@ def test_a_slice_answers_to_its_id_and_to_its_number():
 
 @pytest.mark.parametrize(
     ("name", "message"),
-    [("S3", "no slice 'S3' in plan.md$"), ("S2", "it matches S2-a, S2-b")],
+    [
+        ("S3", "it has S1-first-thing, S12-other, .* `### S1-lowercase-name: Title`"),
+        ("S2", "'S2' matches S2-a, S2-b"),
+    ],
 )
 def test_a_name_without_one_slice_is_refused(name, message):
     with pytest.raises(SlicesError, match=message):

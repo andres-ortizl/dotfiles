@@ -43,8 +43,14 @@ class EventData:
     def __post_init__(self) -> None:
         for field in fields(self):
             value = getattr(self, field.name)
-            if isinstance(value, str) and not value.strip():
+            if not isinstance(value, str):
+                continue
+            if not value.strip():
                 raise SlicesError(f"{field.name} is empty")
+            try:
+                value.encode()
+            except UnicodeEncodeError:
+                raise SlicesError(f"{field.name} is not valid UTF-8 text") from None
 
 
 @dataclass(frozen=True)

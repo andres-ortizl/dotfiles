@@ -1,5 +1,7 @@
 import fcntl
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Generator, Sequence
+from contextlib import contextmanager
+from io import FileIO
 from pathlib import Path
 
 from slices.domain.errors import SlicesError
@@ -22,29 +24,51 @@ class LoopFolder:
     def load(self) -> Loop:
         if not self.log.is_file():
             return Loop(self.plan())
-        with self.log.open(encoding="utf-8") as log:
-            fcntl.flock(log, fcntl.LOCK_SH)
-            return Loop(self.plan(), self.parse(log.read()))
+        with self.locked("r", fcntl.LOCK_SH) as log:
+            return Loop(self.plan(), self.parse(log.readall()))
 
     def extend(self, change: Callable[[Loop], Sequence[Event]]) -> Sequence[Event]:
-        with self.log.open("a+", encoding="utf-8") as log:
-            fcntl.flock(log, fcntl.LOCK_EX)
+        with self.locked("a+", fcntl.LOCK_EX) as log:
             log.seek(0)
-            events = change(Loop(self.plan(), self.parse(log.read())))
-            log.write("".join(f"{encode(event, self.source)}\n" for event in events))
+            before = log.readall()
+            events = change(Loop(self.plan(), self.parse(before)))
+            lines = "".join(f"{encode(event, self.source)}\n" for event in events)
+            try:
+                write_all(log, lines.encode())
+            except OSError:
+                # A full disk can stop a write halfway; half a batch is worse than none.
+                log.truncate(len(before))
+                raise
         return events
+
+    @contextmanager
+    def locked(self, mode: str, lock: int) -> Generator[FileIO]:
+        """The log without a buffer, so a failed write is known here and not when the file closes."""
+        try:
+            with FileIO(self.log, mode) as log:
+                fcntl.flock(log, lock)
+                yield log
+        except OSError as error:
+            raise SlicesError(f"cannot use {self.log}: {error.strerror}") from None
 
     def plan(self) -> Plan:
         return parse_plan((self.path / "plan.md").read_text(encoding="utf-8"))
 
-    def parse(self, text: str) -> tuple[Event, ...]:
-        if text and not text.endswith("\n"):
+    def parse(self, content: bytes) -> tuple[Event, ...]:
+        if content and not content.endswith(b"\n"):
             raise SlicesError(f"{self.log}: the last line is cut; repair it by hand")
-        events = []
-        # Not splitlines(): it also splits at characters that JSON leaves inside a text.
-        for number, line in enumerate(text.split("\n")[:-1], 1):
+        events: dict[str, Event] = {}
+        for number, line in enumerate(content.split(b"\n")[:-1], 1):
             try:
-                events.append(decode(line))
+                event = decode(line)
+                if event.id in events:
+                    raise SlicesError(f"{event.id} is already in the file")
             except SlicesError as error:
                 raise SlicesError(f"{self.log}:{number}: {error}") from None
-        return tuple(events)
+            events[event.id] = event
+        return tuple(events.values())
+
+
+def write_all(log: FileIO, content: bytes) -> None:
+    while content:
+        content = content[log.write(content) :]

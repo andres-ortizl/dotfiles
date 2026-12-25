@@ -180,6 +180,10 @@ def test_log_filters(loop, slices, filters, ids):
     ("arguments", "message"),
     [
         (["note.added", "text=a"], "--slice is required"),
+        (
+            ["item.closed", "--slice", "plan", "closes=L4", "result=fixed"],
+            "drop --slice",
+        ),
         (["note.added", "--slice", "S1", "text"], "'text' is not field=value"),
         (["note.added", "--slice", "S1", "text=a", "text=b"], "text is given twice"),
     ],
@@ -189,8 +193,9 @@ def test_record_refuses_what_it_cannot_read(loop, slices, arguments, message):
     assert code == 1 and message in err
 
 
-def test_log_refuses_a_type_that_does_not_exist(loop, slices):
+def test_log_refuses_a_filter_that_can_match_nothing(loop, slices):
     assert "unknown event type" in slices("log", loop, "--type", "signal")[2]
+    assert "no event L99" in slices("log", loop, "--id", "L99")[2]
 
 
 def test_record_help_lists_the_types_with_their_fields(slices):

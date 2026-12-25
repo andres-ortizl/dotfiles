@@ -22,6 +22,8 @@ def search_events(
     since: date | None = None,
     only_open: bool = False,
 ) -> list[Entry]:
+    if event_id:
+        loop.find(event_id)
     slice_id = loop.plan.slice_id(slice_name) if slice_name else None
     return [
         Entry(event, loop.closing_of(event))

@@ -34,13 +34,13 @@ class Loop:
         return list(loop.events[len(self.events) :])
 
     def accept(self, draft: Draft, time: datetime) -> Event:
+        """An event about a slice names it; a closing takes the slice of what it closes."""
         slice_id = self.plan.slice_id(draft.slice) if draft.slice else None
         match draft.data:
             case DecisionMade() as decision:
                 self.check_decision(decision, draft.by)
             case ItemClosed() as closing:
-                closed = self.check_closing(closing)
-                slice_id = slice_id or closed.slice
+                slice_id = self.check_closing(closing).slice
         return Event(self.next_id(), time, draft.by, slice_id, draft.data)
 
     def next_id(self) -> str:

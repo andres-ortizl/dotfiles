@@ -79,13 +79,15 @@ def record(
         str | None,
         typer.Option(
             "--slice",
-            help="A slice id, its number (S3), or `plan` for the whole loop; item.closed takes the slice of what it closes",
+            help="A slice id, its number (S3), or `plan` for the whole loop; not for item.closed",
         ),
     ] = None,
     by: Annotated[Actor, typer.Option("--by", help="Who states the fact")] = Actor.MAIN,
 ) -> None:
     data = parse_data(event_type, parse_fields(items))
-    if slice_name is None and event_type != "item.closed":
+    if event_type == "item.closed" and slice_name:
+        raise SlicesError("item.closed takes the slice of what it closes; drop --slice")
+    if event_type != "item.closed" and not slice_name:
         raise SlicesError("--slice is required; use `plan` for the whole loop")
     draft = Draft(data, by, None if slice_name == "plan" else slice_name)
     (event,) = record_events([draft], LoopFolder(loop), lambda: datetime.now(UTC))
@@ -114,7 +116,7 @@ def log(
         bool, typer.Option("--open", help="Only notices and follow-ups nobody closed")
     ] = False,
     as_json: Annotated[
-        bool, typer.Option("--json", help="Print the stored events, one per line")
+        bool, typer.Option("--json", help="Print the events as JSON, one per line")
     ] = False,
 ) -> None:
     """Print the events of a loop, oldest first."""

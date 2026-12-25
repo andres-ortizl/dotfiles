@@ -21,8 +21,12 @@ class Plan:
         found = [slice_id for slice_id in self.slices if slice_id.split("-")[0] == name]
         if len(found) == 1:
             return found[0]
-        matches = f"; it matches {', '.join(found)}" if found else ""
-        raise SlicesError(f"no slice '{name}' in plan.md{matches}")
+        if found:
+            raise SlicesError(f"'{name}' matches {', '.join(found)}; use the full id")
+        known = ", ".join(self.slices) or "none"
+        raise SlicesError(
+            f"no slice '{name}' in plan.md; it has {known}. A slice is a heading `### S1-lowercase-name: Title`"
+        )
 
 
 def parse_plan(text: str) -> Plan:

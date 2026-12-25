@@ -97,16 +97,18 @@ def test_a_notice_and_a_followup_are_open_until_somebody_closes_them(item):
 )
 def test_a_closing_that_makes_no_sense_is_refused(closing, message):
     loop = loop_with(NOTICE, DECISION, NoteAdded("hello"))
-    # The rule holds whether or not the caller names the slice.
-    for slice_name in ("S1", None):
-        with pytest.raises(SlicesError, match=message):
-            admit(loop, closing, slice_name=slice_name)
+    with pytest.raises(SlicesError, match=message):
+        admit(loop, closing, slice_name=None)
 
 
 def test_the_user_can_veto_a_decision():
     assert admit(loop_with(DECISION), ItemClosed("L1", Result.VETOED), by=Actor.USER)
 
 
-def test_a_field_without_text_is_refused():
-    with pytest.raises(SlicesError, match="text is empty"):
-        NoteAdded("  ")
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [("  ", "text is empty"), ("\udcff", "text is not valid UTF-8")],
+)
+def test_a_field_without_readable_text_is_refused(text, message):
+    with pytest.raises(SlicesError, match=message):
+        NoteAdded(text)

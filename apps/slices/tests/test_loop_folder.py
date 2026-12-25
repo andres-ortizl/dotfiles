@@ -1,4 +1,5 @@
 import json
+import resource
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -42,6 +43,11 @@ STORED = [
     (NoteAdded("a", evidence="b"), {"text": "a", "evidence": "b"}),
 ]
 
+SAME_ID = (
+    encode(Event("L1", NOW, Actor.MAIN, None, NoteAdded("copy")), "/repo/loops/epic")
+    + "\n"
+)
+
 
 @pytest.fixture
 def folder(loop_path: Path) -> LoopFolder:
@@ -67,7 +73,7 @@ def test_the_stored_form_of_each_type(data, stored):
         "by": "coder",
         "data": stored,
     }
-    assert decode(line) == event
+    assert decode(line.encode()) == event
 
 
 def test_every_type_has_its_stored_form_pinned():
@@ -120,17 +126,41 @@ def test_a_refused_event_leaves_the_file_as_it_was(folder):
         ('{"a": 1}\n', r"events.jsonl:2: .*Field required"),
         ("not json\n", r"events.jsonl:2: Invalid JSON"),
         ('{"specversion": "1.0"', "the last line is cut"),
+        (SAME_ID, "events.jsonl:2: L1 is already in the file"),
+        ("\udcff\n", "events.jsonl:2: Invalid JSON"),
     ],
 )
 def test_a_damaged_file_is_reported_and_never_extended(folder, damage, message):
     note(folder, "one")
-    with folder.log.open("a") as log:
+    with folder.log.open("a", errors="surrogateescape") as log:
         log.write(damage)
-    before = folder.log.read_text()
+    before = folder.log.read_bytes()
     for action in (folder.load, lambda: note(folder, "two")):
         with pytest.raises(SlicesError, match=message):
             action()
-    assert folder.log.read_text() == before
+    assert folder.log.read_bytes() == before
+
+
+def test_a_write_that_fails_halfway_leaves_nothing(folder):
+    note(folder, "one")
+    before = folder.log.read_bytes()
+    soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+    drafts = [Draft(NoteAdded(text), Actor.MAIN) for text in ("two", "three")]
+    # Room for the first event of the batch and a piece of the second.
+    resource.setrlimit(resource.RLIMIT_FSIZE, (len(before) * 5 // 2, hard))
+    try:
+        with pytest.raises(SlicesError, match="cannot use .*events.jsonl: File too"):
+            record_events(drafts, folder, lambda: NOW)
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
+    assert folder.log.read_bytes() == before
+
+
+def test_a_file_that_cannot_be_opened_is_named(folder):
+    note(folder, "one")
+    folder.log.chmod(0o400)
+    with pytest.raises(SlicesError, match="cannot use .*events.jsonl: Permission"):
+        note(folder, "two")
 
 
 def test_a_folder_without_a_plan_is_not_a_loop(tmp_path):

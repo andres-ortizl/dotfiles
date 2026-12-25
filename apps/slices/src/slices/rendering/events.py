@@ -18,7 +18,15 @@ def entry_line(entry: Entry) -> str:
     if entry.closed_by and isinstance(entry.closed_by.data, ItemClosed):
         closing = entry.closed_by.data
         line += f" [{closing.result} by {entry.closed_by.id}]"
-    return line
+    return single_line(line)
+
+
+def single_line(text: str) -> str:
+    """An agent's text must not be able to look like another event, or to move the cursor."""
+    words = " ".join(text.split())
+    return "".join(
+        char if char.isprintable() else "\N{REPLACEMENT CHARACTER}" for char in words
+    )
 
 
 def describe(data: EventData) -> str:
