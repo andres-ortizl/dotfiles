@@ -52,7 +52,13 @@ class LoopFolder:
             raise SlicesError(f"cannot use {self.log}: {error.strerror}") from None
 
     def plan(self) -> Plan:
-        return parse_plan((self.path / "plan.md").read_text(encoding="utf-8"))
+        path = self.path / "plan.md"
+        try:
+            return parse_plan(path.read_text(encoding="utf-8"))
+        except OSError as error:
+            raise SlicesError(f"cannot read {path}: {error.strerror}") from None
+        except UnicodeDecodeError:
+            raise SlicesError(f"{path} is not UTF-8 text") from None
 
     def parse(self, content: bytes) -> tuple[Event, ...]:
         if content and not content.endswith(b"\n"):

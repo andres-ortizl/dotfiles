@@ -168,6 +168,17 @@ def test_a_folder_without_a_plan_is_not_a_loop(tmp_path):
         LoopFolder(tmp_path)
 
 
+def test_a_plan_that_cannot_be_read_is_named(folder):
+    note(folder, "one")
+    plan = folder.path / "plan.md"
+    plan.write_bytes(b"\xff")
+    with pytest.raises(SlicesError, match="plan.md is not UTF-8"):
+        folder.load()
+    plan.chmod(0)
+    with pytest.raises(SlicesError, match="cannot read .*plan.md: Permission"):
+        folder.load()
+
+
 def test_twenty_processes_write_at_once(folder):
     command = [str(Path(sys.executable).parent / "slices"), "record", str(folder.path)]
     writers = [
