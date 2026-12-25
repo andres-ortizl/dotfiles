@@ -1,8 +1,7 @@
 """What the use cases need from the outside; `infrastructure` has the implementations."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
@@ -44,19 +43,16 @@ class Repository(Protocol):
         ...
 
 
-@dataclass(frozen=True)
-class EditableInstall:
-    """A worktree's site-packages and the source folders its editable installs point to."""
-
-    site_packages: Path
-    sources: tuple[Path, ...]
-
-
 class PythonEnvironment(Protocol):
-    def editable_install(self, worktree: Path) -> EditableInstall: ...
-
     def run_pytest(
-        self, worktree: Path, import_from: Sequence[Path], arguments: Sequence[str]
+        self,
+        worktree: Path,
+        source: Path,
+        arguments: Sequence[str],
+        report: Callable[[str], None],
     ) -> int:
-        """Run the worktree's pytest with only `import_from` as import paths; return its exit code."""
+        """Run the worktree's own tests against the code in `source`, another checkout of it.
+
+        Reports where each package comes from and returns pytest's exit code.
+        """
         ...

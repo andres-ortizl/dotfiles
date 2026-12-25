@@ -44,12 +44,14 @@ class GitRepository:
         remove = f"git worktree remove --force {path}"
         if path.exists():
             raise SlicesError(f"{path} exists; remove it with `{remove}`")
-        git("worktree", "add", "--detach", str(path), sha, cwd=worktree)
         try:
+            # A failing post-checkout hook leaves the folder behind.
+            git("worktree", "add", "--detach", str(path), sha, cwd=worktree)
             yield path
         finally:
             try:
-                git("worktree", "remove", "--force", str(path), cwd=worktree)
+                if path.exists():
+                    git("worktree", "remove", "--force", str(path), cwd=worktree)
             except SlicesError:
                 # The result of the tests matters more than the folder they leave.
                 print(

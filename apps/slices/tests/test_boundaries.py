@@ -1,5 +1,4 @@
 import ast
-import sys
 from pathlib import Path
 
 import pytest
@@ -7,46 +6,100 @@ import pytest
 import slices
 
 PACKAGE = Path(slices.__file__).parent
-OUTSIDE = {"fcntl", "os", "shutil", "socket", "subprocess", "time"}
+
+# A new entry is a decision: the domain is pure, and only adapters reach files, processes or the network.
+ALLOWED = {
+    "domain": {
+        "collections.abc",
+        "dataclasses",
+        "enum",
+        "re",
+        "typing",
+        "slices.domain",
+    },
+    "ports": {
+        "collections.abc",
+        "contextlib",
+        "pathlib",
+        "typing",
+        "slices.domain",
+    },
+    "usecases": {
+        "collections.abc",
+        "concurrent.futures",
+        "pathlib",
+        "time",
+        "slices.domain",
+        "slices.ports",
+    },
+    "rendering": {
+        "collections.abc",
+        "os",
+        "sys",
+        "typing",
+        "rich",
+        "slices.domain",
+    },
+}
+FILE_ACCESS = {
+    "exists",
+    "glob",
+    "is_dir",
+    "is_file",
+    "iterdir",
+    "mkdir",
+    "open",
+    "read_bytes",
+    "read_text",
+    "rename",
+    "resolve",
+    "rglob",
+    "stat",
+    "unlink",
+    "write_bytes",
+    "write_text",
+}
 
 
-def imports(layer: str) -> set[str]:
-    """Every module that a layer (a folder or one file) imports."""
+def nodes(layer: str) -> list[ast.AST]:
+    """The syntax tree of a layer, which is a folder or one file."""
     folder = PACKAGE / layer
     files = list(folder.rglob("*.py")) if folder.is_dir() else [PACKAGE / f"{layer}.py"]
     assert files, f"no files in {layer}"
+    return [node for file in files for node in ast.walk(ast.parse(file.read_text()))]
+
+
+def imports(layer: str) -> set[str]:
     found: set[str] = set()
-    for file in files:
-        for node in ast.walk(ast.parse(file.read_text())):
-            if isinstance(node, ast.Import):
-                found |= {alias.name for alias in node.names}
-            elif isinstance(node, ast.ImportFrom):
-                assert not node.level, f"{file}: relative import"
-                found.add(node.module or "")
+    for node in nodes(layer):
+        if isinstance(node, ast.Import):
+            found |= {alias.name for alias in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            found.add("." * node.level + (node.module or ""))
     return found
 
 
-@pytest.mark.parametrize(
-    ("layer", "allowed"),
-    [
-        ("domain", {"domain"}),
-        ("ports", {"domain"}),
-        ("usecases", {"domain", "ports"}),
-        ("infrastructure", {"domain", "ports"}),
-        ("rendering", {"domain"}),
-    ],
-)
-def test_a_layer_imports_only_the_layers_below_it(layer, allowed):
-    own = {name for name in imports(layer) if name.split(".")[0] == "slices"}
-    assert {name.split(".")[1] for name in own} <= allowed
+@pytest.mark.parametrize("layer", ALLOWED)
+def test_a_layer_imports_only_what_it_may(layer):
+    outside = {
+        name
+        for name in imports(layer)
+        if not any(f"{name}.".startswith(f"{module}.") for module in ALLOWED[layer])
+    }
+    assert outside == set()
 
 
-def test_the_domain_has_no_libraries_and_touches_nothing_outside():
-    roots = {name.split(".")[0] for name in imports("domain")} - {"slices"}
-    assert roots <= sys.stdlib_module_names - OUTSIDE
+def test_adapters_do_not_know_the_use_cases():
+    own = {name for name in imports("infrastructure") if name.startswith("slices")}
+    assert {name.split(".")[1] for name in own} <= {"domain", "ports", "infrastructure"}
 
 
-def test_use_cases_reach_the_outside_only_through_ports():
-    # A use case may wait, but it takes the clock as an argument.
-    roots = {name.split(".")[0] for name in imports("usecases")} - {"slices"}
-    assert roots <= sys.stdlib_module_names - (OUTSIDE - {"time"})
+@pytest.mark.parametrize("layer", ["domain", "ports", "usecases"])
+def test_only_adapters_touch_files(layer):
+    called = {
+        node.func.attr if isinstance(node.func, ast.Attribute) else node.func.id
+        for node in nodes(layer)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute | ast.Name)
+    }
+    assert called & FILE_ACCESS == set()

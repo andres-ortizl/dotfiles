@@ -1,211 +1,75 @@
-"""Fixtures: the installed `slices` command runs as a subprocess; `gh` is a fake executable that replays canned JSON."""
+"""Builders for tests: a PR that is ready unless a test says otherwise, and a host in memory."""
 
-import json
-import os
-import stat
-import subprocess
-import sys
-from pathlib import Path
+from collections.abc import Iterable
+from dataclasses import dataclass, field, replace
 
 import pytest
 
-SLICES = Path(sys.executable).parent / "slices"
-
-FAKE_GH = """#!/usr/bin/env python3
-import json, os, sys
-line = " ".join(sys.argv[1:])
-fixtures = json.load(open(os.environ["FAKE_GH_FIXTURES"]))
-for entry in fixtures:
-    if all(part in line for part in entry["match"]):
-        sys.stdout.write(json.dumps(entry["out"]))
-        sys.exit(entry.get("rc", 0))
-sys.stderr.write("fake gh: no fixture for " + line + "\\n")
-sys.exit(1)
-"""
+from slices.domain.pull_request import (
+    BotReview,
+    Check,
+    CheckOutcome,
+    Mergeable,
+    ParentPullRequest,
+    PullRequest,
+    PullRequestRef,
+    State,
+)
+from slices.ports import HostError
 
 HEAD = "a" * 40
+GREEN = Check("test", CheckOutcome.GREEN)
+RUNNING = Check("test", CheckOutcome.PENDING)
+FAILED = Check("lint", CheckOutcome.FAILED)
+
+READY = PullRequest(
+    ref=PullRequestRef("o/r", 1),
+    state=State.OPEN,
+    base="main",
+    head=HEAD,
+    head_branch="branch-1",
+    checks=(GREEN,),
+    review=BotReview(5, HEAD),
+    mergeable=Mergeable.YES,
+    behind=0,
+)
 
 
-class Fake:
-    """Canned gh answers for one test; the earliest matching fixture wins."""
-
-    def __init__(self, tmp: Path):
-        self.tmp = tmp
-        self.bin = tmp / "bin"
-        self.bin.mkdir()
-        gh = self.bin / "gh"
-        gh.write_text(FAKE_GH)
-        gh.chmod(gh.stat().st_mode | stat.S_IEXEC)
-        self.fixtures: list[dict] = []
-        self.path = tmp / "fixtures.json"
-
-    def add(self, *match: str, out, rc: int = 0) -> None:
-        self.fixtures.append({"match": list(match), "out": out, "rc": rc})
-
-    def pr(
-        self,
-        number: int,
-        *,
-        repo: str = "o/r",
-        state: str = "OPEN",
-        base: str = "dev",
-        ref: str | None = None,
-        head: str = HEAD,
-        draft: bool = False,
-        mergeable: str = "MERGEABLE",
-        checks: list[dict] | None = None,
-        score: int | None = 5,
-        reviewed: str | None = HEAD,
-        threads: int = 0,
-        behind: int = 0,
-        merge_commit: str | None = None,
-        mergeable_retry: str | None = None,
-        merge_base: str = "m" * 40,
-        moved: dict | None = None,
-        pr_files: list[str] | None = None,
-        parent_prs: list[dict] | None = None,
-        default_branch: str = "dev",
-        thread_page2: int = 0,
-        base_protected: bool = False,
-    ) -> None:
-        ref = ref or f"branch-{number}"
-        if thread_page2:
-            more = [
-                {
-                    "isResolved": False,
-                    "comments": {"nodes": [{"author": {"login": "greptile-apps"}}]},
-                }
-                for _ in range(thread_page2)
-            ]
-            self.add(
-                f"n={number} -f",
-                "after=c1",
-                out={
-                    "data": {
-                        "repository": {
-                            "pullRequest": {
-                                "reviewThreads": {
-                                    "pageInfo": {
-                                        "hasNextPage": False,
-                                        "endCursor": None,
-                                    },
-                                    "nodes": more,
-                                }
-                            }
-                        }
-                    }
-                },
-            )
-        if checks is None:
-            checks = [{"name": "test", "status": "COMPLETED", "conclusion": "SUCCESS"}]
-        self.add(
-            f"repo view {repo} --json defaultBranchRef",
-            out={"defaultBranchRef": {"name": default_branch}},
-        )
-        self.add(f"repos/{repo}/branches/{base}", out={"protected": base_protected})
-        self.add(f"pr list --repo {repo} --head {base}", out=parent_prs or [])
-        self.add(
-            f"pr view {number} --repo {repo} --json mergeable",
-            out={"mergeable": mergeable_retry or mergeable},
-        )
-        self.add(
-            f"pr view {number} --repo {repo} --json state",
-            out={
-                "state": state,
-                "isDraft": draft,
-                "baseRefName": base,
-                "headRefName": ref,
-                "headRefOid": head,
-                "mergeable": mergeable,
-                "mergeCommit": {"oid": merge_commit} if merge_commit else None,
-                "statusCheckRollup": checks,
-            },
-        )
-        comments = []
-        if score is not None:
-            body = f"Confidence Score: {score}/5"
-            if reviewed:
-                body += f"\nLast reviewed commit: [x](https://github.com/{repo}/commit/{reviewed})"
-            comments = [{"user": {"login": "greptile-apps[bot]"}, "body": body}]
-        self.add(f"repos/{repo}/issues/{number}/comments", out=[comments])
-        nodes = [
-            {
-                "isResolved": False,
-                "comments": {"nodes": [{"author": {"login": "greptile-apps"}}]},
-            }
-            for _ in range(threads)
-        ]
-        nodes.append(
-            {
-                "isResolved": False,
-                "comments": {"nodes": [{"author": {"login": "a-human"}}]},
-            }
-        )
-        nodes.append(
-            {
-                "isResolved": True,
-                "comments": {"nodes": [{"author": {"login": "greptile-apps"}}]},
-            }
-        )
-        self.add(
-            f"n={number} -f",
-            "graphql",
-            out={
-                "data": {
-                    "repository": {
-                        "pullRequest": {
-                            "reviewThreads": {
-                                "pageInfo": {
-                                    "hasNextPage": bool(thread_page2),
-                                    "endCursor": "c1",
-                                },
-                                "nodes": nodes,
-                            }
-                        }
-                    }
-                }
-            },
-        )
-        self.add(
-            f"repos/{repo}/compare/{base}...{head}",
-            out={"behind_by": behind, "merge_base_commit": {"sha": merge_base}},
-        )
-        self.add(
-            f"repos/{repo}/compare/{merge_base}...{base}",
-            out=moved or {"ahead_by": 0, "files": []},
-        )
-        self.add(
-            f"repos/{repo}/pulls/{number}/files",
-            out=[[{"filename": name} for name in pr_files or []]],
-        )
-
-    def run(
-        self, *args: str, extra_env: dict | None = None
-    ) -> subprocess.CompletedProcess:
-        self.path.write_text(json.dumps(self.fixtures))
-        env = {
-            **os.environ,
-            "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
-            "FAKE_GH_FIXTURES": str(self.path),
-        }
-        env.pop("NO_COLOR", None)
-        env["SLICES_RETRY_SLEEP"] = "0"
-        env.update(extra_env or {})
-        return subprocess.run(
-            [str(SLICES), *args], check=False, capture_output=True, text=True, env=env
-        )
-
-    def status(self, *args: str) -> dict:
-        done = self.run("status", "--json", *args)
-        assert done.returncode == 0, done.stderr
-        return json.loads(done.stdout)
+def ref(number: int, repo: str = "o/r") -> PullRequestRef:
+    return PullRequestRef(repo, number)
 
 
-@pytest.fixture
-def fake(tmp_path: Path) -> Fake:
-    return Fake(tmp_path)
+def pull_request(number: int = 1, *, repo: str = "o/r", **facts) -> PullRequest:
+    named = {"ref": ref(number, repo), "head_branch": f"branch-{number}"}
+    return replace(READY, **{**named, **facts})
 
 
-def blockers(data: dict, number: int) -> list[str]:
-    pr = next(p for p in data["prs"] if p["pr"] == number)
-    return [b["kind"] for b in pr["blockers"]]
+@dataclass
+class MemoryHost:
+    """Answers from a list of PRs; `then` is what it holds after each wait."""
+
+    pull_requests: Iterable[PullRequest]
+    then: list[list[PullRequest]] = field(default_factory=list)
+    protected: frozenset[str] = frozenset()
+    parent_error: str | None = None
+    fetched: list[int] = field(default_factory=list)
+
+    def fetch(self, ref: PullRequestRef) -> PullRequest:
+        self.fetched.append(ref.number)
+        return next(pr for pr in self.pull_requests if pr.ref == ref)
+
+    def is_long_lived(self, repo: str, branch: str) -> bool:
+        return branch == "main" or branch in self.protected
+
+    def parent_from(self, repo: str, branch: str) -> ParentPullRequest | None:
+        if self.parent_error:
+            raise HostError("the host failed", self.parent_error)
+        for pr in self.pull_requests:
+            if (pr.ref.repo, pr.head_branch) == (repo, branch):
+                return ParentPullRequest(pr.ref, pr.state)
+        return None
+
+
+@pytest.fixture(autouse=True)
+def no_color(monkeypatch):
+    monkeypatch.delenv("NO_COLOR", raising=False)

@@ -1,11 +1,10 @@
 """Pull requests read through the `gh` CLI, with Greptile as the review bot."""
 
 import json
-import os
 import re
 import subprocess
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from slices.domain.errors import SlicesError
@@ -25,6 +24,7 @@ from slices.ports import HostError
 
 # GitHub cuts the file list of a comparison at this length and does not say so.
 COMPARE_FILE_CAP = 300
+MERGEABLE_RETRY_SECONDS = 3
 GREEN_CONCLUSIONS = {"SUCCESS", "NEUTRAL", "SKIPPED"}
 FAILED_STATUS_STATES = {"FAILURE", "ERROR"}
 PR_FIELDS = "state,isDraft,baseRefName,headRefName,headRefOid,mergeable,mergeCommit,statusCheckRollup"
@@ -37,7 +37,7 @@ query($owner:String!,$name:String!,$n:Int!,$after:String){ repository(owner:$own
 """
 
 
-def gh(*arguments: str) -> Any:
+def run_gh(*arguments: str) -> Any:
     try:
         done = subprocess.run(
             ["gh", *arguments], check=False, capture_output=True, text=True
@@ -54,13 +54,6 @@ def gh(*arguments: str) -> Any:
             reason,
         )
     return json.loads(done.stdout) if done.stdout.strip() else None
-
-
-def gh_or_none(*arguments: str) -> Any:
-    try:
-        return gh(*arguments)
-    except HostError:
-        return None
 
 
 def read_check(entry: dict[str, Any]) -> Check:
@@ -87,8 +80,18 @@ def flat(pages: Iterable[list[dict[str, Any]]] | None) -> list[dict[str, Any]]:
 
 
 class GitHub:
+    def __init__(
+        self,
+        gh: Callable[..., Any] = run_gh,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self.gh = gh
+        self.sleep = sleep
+
     def fetch(self, ref: PullRequestRef) -> PullRequest:
-        raw = gh("pr", "view", str(ref.number), "--repo", ref.repo, "--json", PR_FIELDS)
+        raw = self.gh(
+            "pr", "view", str(ref.number), "--repo", ref.repo, "--json", PR_FIELDS
+        )
         base, head = raw["baseRefName"], raw["headRefOid"]
         state = State(raw["state"].lower())
         merge_commit = (raw.get("mergeCommit") or {}).get("oid")
@@ -96,14 +99,13 @@ class GitHub:
             return PullRequest(
                 ref, state, base, head, raw["headRefName"], merge_commit=merge_commit
             )
-        movement = self.base_movement(ref.repo, base, head)
+        behind, movement = self.base_movement(ref.repo, base, head)
         files: frozenset[str] = frozenset()
         if isinstance(movement, BaseMovement):
             try:
                 files = self.changed_files(ref)
             except HostError as error:
                 movement = UnknownMovement(error.reason)
-        comparison = gh_or_none("api", f"repos/{ref.repo}/compare/{base}...{head}")
         return PullRequest(
             ref,
             state,
@@ -116,21 +118,24 @@ class GitHub:
             review=self.review(ref),
             open_threads=self.open_bot_threads(ref),
             mergeable=self.mergeable(ref, raw["mergeable"]),
-            behind=(comparison or {}).get("behind_by"),
+            behind=behind,
             files=files,
             base_movement=movement,
         )
 
     def is_long_lived(self, repo: str, branch: str) -> bool:
-        default = gh("repo", "view", repo, "--json", "defaultBranchRef")
+        default = self.gh("repo", "view", repo, "--json", "defaultBranchRef")
         if branch == default["defaultBranchRef"]["name"]:
             return True
-        found = gh_or_none("api", f"repos/{repo}/branches/{branch}")
-        return bool((found or {}).get("protected"))
+        try:
+            found = self.gh("api", f"repos/{repo}/branches/{branch}")
+        except HostError:
+            return False
+        return bool(found.get("protected"))
 
     def parent_from(self, repo: str, branch: str) -> ParentPullRequest | None:
         search = ("--head", branch, "--state", "all", "--json", "number,state")
-        found = gh("pr", "list", "--repo", repo, *search)
+        found = self.gh("pr", "list", "--repo", repo, *search)
         if not found:
             return None
         parent = next((pr for pr in found if pr["state"] == "OPEN"), found[0])
@@ -142,13 +147,13 @@ class GitHub:
         if first_answer != Mergeable.UNKNOWN:
             return Mergeable(first_answer)
         # GitHub answers UNKNOWN while it computes the value for the first request.
-        time.sleep(float(os.environ.get("SLICES_RETRY_SLEEP", "3")))
+        self.sleep(MERGEABLE_RETRY_SECONDS)
         view = ("pr", "view", str(ref.number), "--repo", ref.repo)
-        return Mergeable(gh(*view, "--json", "mergeable")["mergeable"])
+        return Mergeable(self.gh(*view, "--json", "mergeable")["mergeable"])
 
     def review(self, ref: PullRequestRef) -> BotReview | None:
         path = f"repos/{ref.repo}/issues/{ref.number}/comments"
-        comments = flat(gh("api", path, "--paginate", "--slurp"))
+        comments = flat(self.gh("api", path, "--paginate", "--slurp"))
         bodies = [c.get("body") or "" for c in comments if is_bot(c.get("user"))]
         if not bodies or not (score := SCORE.search(bodies[-1])):
             return None
@@ -160,7 +165,7 @@ class GitHub:
         variables = ("-F", f"owner={owner}", "-F", f"name={name}")
         total, after = 0, ()
         while True:
-            answer = gh(
+            answer = self.gh(
                 "api",
                 "graphql",
                 *variables,
@@ -181,26 +186,29 @@ class GitHub:
 
     def base_movement(
         self, repo: str, base: str, head: str
-    ) -> BaseMovement | UnknownMovement | None:
+    ) -> tuple[int | None, BaseMovement | UnknownMovement | None]:
+        """How many commits the PR is behind its base, and what those commits touch."""
+        behind = None
         try:
-            compared = gh("api", f"repos/{repo}/compare/{base}...{head}")
+            compared = self.gh("api", f"repos/{repo}/compare/{base}...{head}")
+            behind = compared.get("behind_by")
             merge_base = compared["merge_base_commit"]["sha"]
-            moved = gh("api", f"repos/{repo}/compare/{merge_base}...{base}")
+            moved = self.gh("api", f"repos/{repo}/compare/{merge_base}...{base}")
         except HostError as error:
-            return UnknownMovement(error.reason)
+            return behind, UnknownMovement(error.reason)
         commits = moved.get("ahead_by")
         if not commits:
-            return None
+            return behind, None
         files = moved.get("files", [])
         if len(files) >= COMPARE_FILE_CAP:
-            return UnknownMovement(
+            return behind, UnknownMovement(
                 f"the base changed more than {COMPARE_FILE_CAP} files since the merge base; merge the base in",
                 commits,
             )
-        return BaseMovement(commits, frozenset(f["filename"] for f in files))
+        return behind, BaseMovement(commits, frozenset(f["filename"] for f in files))
 
     def changed_files(self, ref: PullRequestRef) -> frozenset[str]:
         path = f"repos/{ref.repo}/pulls/{ref.number}/files"
         return frozenset(
-            f["filename"] for f in flat(gh("api", path, "--paginate", "--slurp"))
+            f["filename"] for f in flat(self.gh("api", path, "--paginate", "--slurp"))
         )

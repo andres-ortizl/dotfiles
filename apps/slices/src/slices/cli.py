@@ -108,9 +108,13 @@ def main() -> None:
         code = app(sys.argv[1:] or ["--help"], standalone_mode=False)
     except TyperException as error:
         message = " ".join(error.format_message().split()).rstrip(".")
-        sys.exit(f"slices: {message}; see `slices --help`")
+        context = getattr(error, "ctx", None)
+        command = context.command_path if context else "slices"
+        sys.exit(f"slices: {message}; see `{command} --help`")
     except typer.Abort:
         sys.exit("slices: aborted")
     except SlicesError as error:
         sys.exit(f"slices: {error}")
+    except Exception as error:  # noqa: BLE001
+        sys.exit(f"slices: unexpected {type(error).__name__}: {error}; report this")
     sys.exit(code or 0)
