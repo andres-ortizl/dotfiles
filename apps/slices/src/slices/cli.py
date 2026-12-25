@@ -4,6 +4,7 @@ import sys
 from collections.abc import Iterable
 from dataclasses import MISSING, fields
 from datetime import UTC, datetime
+from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
 
@@ -14,20 +15,27 @@ from slices.domain.errors import SlicesError
 from slices.domain.events import BY_HAND, Actor, Draft
 from slices.domain.pull_request import parse_reference
 from slices.domain.redaction import Redactor, known_secrets
+from slices.domain.report import CoderReport, ReviewerReport
 from slices.infrastructure.event_format import data_class, encode, parse_data
 from slices.infrastructure.git import GitRepository
 from slices.infrastructure.github import GitHub
 from slices.infrastructure.loop_folder import LoopFolder
 from slices.infrastructure.python_environment import UvEnvironment
+from slices.infrastructure.report_format import parse_report
+from slices.infrastructure.shell import Bash
+from slices.rendering.assignment import assignment_text
 from slices.rendering.events import command_line, entry_line
 from slices.rendering.pull_requests import assessment_json, print_assessments
+from slices.usecases.assign import assign
 from slices.usecases.check_pull_requests import (
     check_pull_requests,
     wait_for_pull_requests,
 )
 from slices.usecases.queries import Entry, search_commands, search_events
 from slices.usecases.record_events import record_events
+from slices.usecases.rehearse import rehearse, slices_to_rehearse
 from slices.usecases.run_tests_at_commit import run_tests_at_commit
+from slices.usecases.submit import open_task, submit_coder, submit_reviewer
 
 EXIT_NOT_READY = 3
 STATUS_SCHEMA = 3
@@ -91,14 +99,14 @@ def record(
     by: Annotated[Actor, typer.Option("--by", help="Who states the fact")] = Actor.MAIN,
 ) -> None:
     if data_class(event_type).type not in BY_HAND:
-        raise SlicesError(f"{event_type} is recorded by a hook, never by hand")
+        raise SlicesError(f"{event_type} is never recorded by hand")
     data = parse_data(event_type, parse_fields(items))
     if event_type == "item.closed" and slice_name:
         raise SlicesError("item.closed takes the slice of what it closes; drop --slice")
     if event_type != "item.closed" and not slice_name:
         raise SlicesError("--slice is required; use `plan` for the whole loop")
     draft = Draft(data, by, None if slice_name == "plan" else slice_name)
-    (event,) = record_events([draft], open_loop(loop), lambda: datetime.now(UTC))
+    (event,) = record_events([draft], open_loop(loop), clock)
     print(entry_line(Entry(event, None)))
 
 
@@ -173,6 +181,116 @@ def commands(
     )
     for event in found:
         print(encode(event, folder.source) if as_json else command_line(event))
+
+
+SliceArgument = Annotated[
+    str, typer.Argument(metavar="SLICE", help="A slice id or its number, such as S3")
+]
+
+
+def clock() -> datetime:
+    return datetime.now(UTC)
+
+
+@app.command("rehearse", epilog="Example: slices rehearse <loop>")
+def rehearse_command(
+    loop: LoopArgument,
+    names: Annotated[
+        list[str] | None,
+        typer.Argument(metavar="[SLICE]...", help="Only these; without any, every one"),
+    ] = None,
+    keep_paths: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--immutable", help="A path that keeps old text; no check may search it"
+        ),
+    ] = None,
+) -> None:
+    """Run the checks of the plan before the work, to find now the ones that cannot run.
+
+    Run it in a checkout of the base. A check may fail here; it may not fail to start. The outputs
+    are in <loop>/evidence/rehearsal/. The checks marked (paid) and `pending user` do not run.
+    """
+    folder = open_loop(loop)
+    refused = []
+    for slice_id in slices_to_rehearse(folder.load().plan, names or []):
+        try:
+            event = rehearse(
+                slice_id,
+                GitRepository().top(Path.cwd()),
+                loops=folder,
+                shell=Bash(),
+                clock=clock,
+                immutable=keep_paths or [],
+            )
+            print(entry_line(Entry(event, None)), flush=True)
+        except SlicesError as error:
+            refused.append(str(error))
+    if refused:
+        raise SlicesError("\n".join(refused))
+
+
+class Role(StrEnum):
+    CODER = Actor.CODER
+    REVIEWER = Actor.REVIEWER
+
+
+@app.command("assignment", epilog="Example: slices assignment <loop> S3 --role coder")
+def assignment_command(
+    loop: LoopArgument,
+    slice_name: SliceArgument,
+    role: Annotated[Role, typer.Option("--role", help="Who asks")],
+    base: Annotated[
+        str | None,
+        typer.Option(
+            "--base", help="The commit to start from; HEAD when it is left out"
+        ),
+    ] = None,
+    here: Annotated[
+        bool,
+        typer.Option("--here", help="Work in the main checkout, not in a new worktree"),
+    ] = False,
+) -> None:
+    """Prepare the next round of a slice and print the work; the agent that does it runs this.
+
+    In a linked worktree it uses that one, on a new branch when --base is not its HEAD. In the main
+    checkout it makes a worktree. Later rounds go on in the same place. Asking again for a round
+    without a report prints it again.
+    """
+    work = assign(
+        slice_name,
+        Actor(role),
+        Path.cwd(),
+        loops=open_loop(loop),
+        repository=GitRepository(),
+        clock=clock,
+        base=base,
+        here=here,
+    )
+    print(assignment_text(work))
+
+
+@app.command("submit", epilog="Example: slices submit <loop> S3 report.json")
+def submit_command(
+    loop: LoopArgument,
+    slice_name: SliceArgument,
+    report: Annotated[Path, typer.Argument(help="The report, as JSON")],
+) -> None:
+    """Hand in the report of the open assignment of a slice.
+
+    For a coder it runs the checks on the commit first, and refuses the report when one fails. Their
+    outputs are in <loop>/evidence/checks/. Checks that passed on the same commit do not run again.
+    """
+    folder = open_loop(loop)
+    task = open_task(folder.load(), slice_name)
+    text = folder.read(report)
+    places = {"loops": folder, "repository": GitRepository(), "clock": clock}
+    if task.role is Actor.CODER:
+        coded = parse_report(CoderReport, text)
+        events = submit_coder(task, coded, shell=Bash(), **places)
+    else:
+        events = submit_reviewer(task, parse_report(ReviewerReport, text), **places)
+    print(entry_line(Entry(events[0], None)))
 
 
 @app.command(epilog="Example: slices status owner/repo#12 owner/repo#13 --check --wait")

@@ -11,16 +11,27 @@ from slices.domain.errors import SlicesError
 from slices.domain.events import (
     EVENT_TYPES,
     Actor,
+    AssignmentIssued,
     CommandFinished,
     DecisionMade,
     Draft,
     Event,
     FollowupOpened,
     ItemClosed,
+    LoopFinished,
+    LoopStarted,
     NoteAdded,
     NoticeRaised,
+    PrMerged,
+    PrOpened,
+    RehearsalFinished,
+    ReportRejected,
+    ReportSubmitted,
     Result,
+    ReviewFinished,
     Scope,
+    SliceFinished,
+    SliceStopped,
 )
 from slices.domain.redaction import Redactor
 from slices.infrastructure.event_format import decode, encode, parse_data
@@ -54,6 +65,29 @@ STORED = [
             "task": "t1",
         },
     ),
+    (LoopStarted("a"), {"approval": "a"}),
+    (LoopFinished("a"), {"retro": "a"}),
+    (RehearsalFinished("a", {"AC1": 1}), {"checks": "a", "exits": {"AC1": 1}}),
+    (
+        AssignmentIssued("/a", "b", branch="c", head="d"),
+        {"worktree": "/a", "base": "b", "branch": "c", "head": "d"},
+    ),
+    (
+        ReportSubmitted("a", "b", "c", ("AC1",)),
+        {"head": "a", "summary": "b", "report": "c", "passed": ["AC1"]},
+    ),
+    (
+        ReportRejected("a", ("AC1",), ("AC2",)),
+        {"head": "a", "failed": ["AC1"], "passed": ["AC2"]},
+    ),
+    (
+        ReviewFinished("a", "fix", 1, 2, "b"),
+        {"head": "a", "verdict": "fix", "must_fix": 1, "should_fix": 2, "report": "b"},
+    ),
+    (SliceStopped("a", "b"), {"gate": "a", "reason": "b"}),
+    (SliceFinished("a"), {"result": "a"}),
+    (PrOpened("a"), {"pr": "a"}),
+    (PrMerged("a", "b"), {"pr": "a", "commit": "b"}),
 ]
 
 SAME_ID = (

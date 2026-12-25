@@ -5,18 +5,48 @@ from datetime import datetime
 from slices.domain.errors import SlicesError
 from slices.domain.events import (
     Actor,
+    AssignmentIssued,
     CommandFinished,
     DecisionMade,
     Draft,
     Event,
     FollowupOpened,
     ItemClosed,
+    LoopFinished,
+    LoopStarted,
     NoticeRaised,
+    PrMerged,
+    PrOpened,
+    RehearsalFinished,
+    ReportRejected,
+    ReportSubmitted,
     Result,
+    ReviewFinished,
+    SliceFinished,
+    SliceStopped,
 )
 from slices.domain.plan import Plan
+from slices.domain.progress import (
+    BUSY,
+    CLOSED,
+    MAX_ROUNDS,
+    WORK_PASSED,
+    Progress,
+    State,
+)
 
 NEEDS_REFERENCE = {Result.USED, Result.DUPLICATE, Result.ISSUE}
+ABOUT_A_SLICE = (
+    RehearsalFinished,
+    AssignmentIssued,
+    ReportRejected,
+    ReportSubmitted,
+    ReviewFinished,
+    SliceStopped,
+    SliceFinished,
+    PrOpened,
+    PrMerged,
+)
 ENDS_A_DECISION = {Result.VETOED, Result.DROPPED}
 
 
@@ -37,11 +67,21 @@ class Loop:
     def accept(self, draft: Draft, time: datetime) -> Event:
         """An event about a slice names it; a closing takes the slice of what it closes."""
         slice_id = self.plan.slice_id(draft.slice) if draft.slice else None
+        if self.finished and not isinstance(draft.data, CommandFinished):
+            raise SlicesError("the loop has finished; nothing follows loop.finished")
+        if isinstance(draft.data, ABOUT_A_SLICE) and not slice_id:
+            raise SlicesError(f"{draft.data.type} needs a slice")
         match draft.data:
             case DecisionMade() as decision:
                 self.check_decision(decision, draft.by)
             case ItemClosed() as closing:
                 slice_id = self.check_closing(closing).slice
+            case LoopStarted():
+                self.check_start(draft)
+            case LoopFinished():
+                self.check_finish(draft)
+        if slice_id:
+            self.check_progress(draft, slice_id)
         return Event(
             self.next_id(draft.data.id_prefix),
             time,
@@ -92,6 +132,162 @@ class Loop:
         """True for a notice or a follow-up that nobody has closed."""
         waits = isinstance(event.data, NoticeRaised | FollowupOpened)
         return waits and self.closing_of(event) is None
+
+    @property
+    def started(self) -> bool:
+        return any(isinstance(event.data, LoopStarted) for event in self.events)
+
+    @property
+    def finished(self) -> bool:
+        return any(isinstance(event.data, LoopFinished) for event in self.events)
+
+    def progress(self, name: str) -> Progress:
+        slice_id = self.plan.slice_id(name)
+        events = tuple(event for event in self.events if event.slice == slice_id)
+        return Progress(self.plan.slices[slice_id], events)
+
+    def unconfirmed_revisions(self) -> list[Event]:
+        """The changes to a choice of the user that the user has neither confirmed nor vetoed."""
+        confirmed = {
+            event.data.revises
+            for event in self.events
+            if isinstance(event.data, DecisionMade) and event.by is Actor.USER
+        }
+        return [
+            event
+            for event in self.events
+            if isinstance(event.data, DecisionMade)
+            and event.by is not Actor.USER
+            and event.data.revises
+            and self.find(event.data.revises).by is Actor.USER
+            and event.id not in confirmed
+            and self.closing_of(event) is None
+        ]
+
+    def check_start(self, draft: Draft) -> None:
+        if draft.by is not Actor.USER:
+            raise SlicesError("only the user approves a plan: use --by user")
+        if self.started:
+            raise SlicesError(
+                "the loop has started; a later change of the plan is a decision.made"
+            )
+
+    def check_finish(self, draft: Draft) -> None:
+        if draft.slice:
+            raise SlicesError("loop.finished is about the whole loop: use --slice plan")
+        states = {name: self.progress(name).state for name in self.plan.slices}
+        left = [f"{name} is {s}" for name, s in states.items() if s not in CLOSED]
+        left += [f"{event.id} is open" for event in self.events if self.is_open(event)]
+        left += [
+            f"{event.id} waits for the user" for event in self.unconfirmed_revisions()
+        ]
+        if left:
+            raise SlicesError(f"the loop is not finished: {'; '.join(left)}")
+
+    def check_progress(self, draft: Draft, slice_id: str) -> None:
+        progress = self.progress(slice_id)
+        match draft.data:
+            case AssignmentIssued() as issued if draft.by is Actor.REVIEWER:
+                self.check_order(draft, self.review_round(progress))
+                self.check_head(progress, issued.head)
+            case AssignmentIssued() as issued:
+                self.check_order(draft, self.coding_round(progress))
+                self.check_worktree(slice_id, issued.worktree)
+            case ReportSubmitted() | ReportRejected() | SliceStopped():
+                self.check_assigned(progress, draft)
+            case ReviewFinished() as review:
+                self.check_assigned(progress, draft)
+                self.check_head(progress, review.head)
+            case PrOpened() if progress.state not in (State.PASSED, State.PR):
+                raise SlicesError(
+                    f"{slice_id} is {progress.state}; a PR follows a review that says `ship`"
+                )
+            case PrMerged() as merged if merged.pr not in progress.pull_requests:
+                raise SlicesError(f"{merged.pr} is not a PR of {slice_id}")
+            case SliceFinished() if draft.by is not Actor.USER:
+                if progress.state is not State.PASSED:
+                    raise SlicesError(
+                        f"{slice_id} is {progress.state}; only the user ends it before a review passes"
+                    )
+                if progress.slice.ends_in_pr:
+                    raise SlicesError(f"{slice_id} ends in a PR: record pr.opened")
+
+    def coding_round(self, progress: Progress) -> int:
+        """The round that a coder may start now."""
+        slice_id, state = progress.slice.id, progress.state
+        if not self.started:
+            raise SlicesError(
+                "the user has not approved the plan; when they do, record it with"
+                " `slices record <loop> loop.started --slice plan --by user approval=...`"
+            )
+        if state in CLOSED:
+            raise SlicesError(f"{slice_id} is {state}")
+        if state in (State.TO_REVIEW, State.REVIEWING):
+            raise SlicesError(
+                f"{slice_id} is {state}; the next coder waits for the review"
+            )
+        if not progress.is_answered:
+            raise SlicesError(
+                f"{slice_id} stopped for the user; record their answer as a decision.made on it, by user"
+            )
+        if state is State.BLOCKED:
+            raise SlicesError(
+                f"{slice_id} had {MAX_ROUNDS} rounds without a pass; the user must decide something on it"
+            )
+        if not progress.is_rehearsed:
+            raise SlicesError(
+                f"the checks of {slice_id} are not rehearsed as they are now; run `slices rehearse`"
+            )
+        for event in self.unconfirmed_revisions():
+            raise SlicesError(
+                f"{event.id} changes a choice of the user, who has not confirmed it"
+            )
+        for name in self.plan.dependencies(slice_id):
+            if (other := self.progress(name).state) not in WORK_PASSED:
+                raise SlicesError(f"{slice_id} depends on {name}, which is {other}")
+        return progress.coding_round
+
+    def review_round(self, progress: Progress) -> int:
+        """The round that a reviewer may start now: the one of the coder's last report."""
+        report = progress.last_event(ReportSubmitted)
+        if progress.state not in (State.TO_REVIEW, State.REVIEWING) or not report:
+            raise SlicesError(
+                f"{progress.slice.id} is {progress.state}; a review needs a new report of the coder"
+            )
+        return report.round or 1
+
+    def check_order(self, draft: Draft, round: int) -> None:
+        if draft.round != round:
+            raise SlicesError(
+                f"the next round of the {draft.by} is {round}, not {draft.round}"
+            )
+
+    def check_worktree(self, slice_id: str, worktree: str) -> None:
+        for name in self.plan.slices:
+            other = self.progress(name)
+            issued = other.last(AssignmentIssued)
+            if (
+                name != slice_id
+                and other.state in BUSY
+                and issued
+                and issued.worktree == worktree
+            ):
+                raise SlicesError(
+                    f"{name} is {other.state} in {worktree}; use another worktree"
+                )
+
+    def check_assigned(self, progress: Progress, draft: Draft) -> None:
+        issued = progress.open_assignment
+        if not issued or (issued.by, issued.round) != (draft.by, draft.round):
+            raise SlicesError(
+                f"{progress.slice.id} has no open assignment for the {draft.by}, round {draft.round};"
+                " run `slices assignment` first"
+            )
+
+    def check_head(self, progress: Progress, head: str | None) -> None:
+        report = progress.last(ReportSubmitted)
+        if report and report.head != head:
+            raise SlicesError(f"the coder reported {report.head}, not {head}")
 
     def check_decision(self, decision: DecisionMade, by: Actor) -> None:
         missing = [

@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from project import Project
 
+from slices.cli import main
 from slices.domain.events import Actor, Draft, NoteAdded
 from slices.domain.pull_request import (
     BotReview,
@@ -112,3 +113,17 @@ def note(folder, now):
         record_events([Draft(NoteAdded(text), Actor.MAIN)], folder, lambda: now)
 
     return add
+
+
+@pytest.fixture
+def slices(monkeypatch, capfd):
+    def run(*arguments: str) -> tuple[int, str, str]:
+        monkeypatch.setattr("sys.argv", ["slices", *arguments])
+        with pytest.raises(SystemExit) as stop:
+            main()
+        out, err = capfd.readouterr()
+        # Python prints a text code on stderr and exits 1; pytest catches it before that.
+        code = stop.value.code
+        return (1, out, err + code) if isinstance(code, str) else (code or 0, out, err)
+
+    return run

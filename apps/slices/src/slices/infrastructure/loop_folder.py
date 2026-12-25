@@ -6,12 +6,15 @@ from io import FileIO
 from pathlib import Path
 from uuid import uuid4
 
+from slices.domain.checks import Outcome
 from slices.domain.errors import SlicesError
 from slices.domain.events import Event
 from slices.domain.loop import Loop
-from slices.domain.plan import Plan, parse_plan
+from slices.domain.plan import Check, Plan, parse_plan
 from slices.domain.redaction import Redactor
+from slices.domain.report import CoderReport, Report, ReviewerReport
 from slices.infrastructure.event_format import decode, encode
+from slices.infrastructure.report_format import format_report, parse_report
 
 
 class LoopFolder:
@@ -76,6 +79,48 @@ class LoopFolder:
     def drop_output(self, staged: Path) -> None:
         staged.unlink(missing_ok=True)
 
+    @property
+    def name(self) -> str:
+        return self.path.name
+
+    def keep_evidence(
+        self, kind: str, slice_id: str, check: Check, outcome: Outcome
+    ) -> Path:
+        path = self.path / "evidence" / kind / slice_id / f"{check.id}.txt"
+        ended = "stopped" if outcome.exit is None else f"exit {outcome.exit}"
+        text = f"$ {check.text}\n{ended}, {outcome.seconds:.1f} s\n\n{outcome.output}"
+        self.write(path, self.redactor.text(text))
+        return path
+
+    def keep_report(self, path: str, report: Report) -> None:
+        self.write(self.path / path, format_report(self.redactor.data(report)))
+
+    def coder_report(self, path: str) -> CoderReport:
+        return parse_report(CoderReport, self.read(self.path / path))
+
+    def reviewer_report(self, path: str) -> ReviewerReport:
+        return parse_report(ReviewerReport, self.read(self.path / path))
+
+    def scratch(self, slice_id: str) -> Path:
+        path = self.path / "scratch" / slice_id
+        path.mkdir(parents=True, exist_ok=True)
+        return path
+
+    def write(self, path: Path, text: str) -> None:
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        except OSError as error:
+            raise SlicesError(f"cannot write {path}: {error.strerror}") from None
+
+    def read(self, path: Path) -> str:
+        try:
+            return path.read_text(encoding="utf-8")
+        except OSError as error:
+            raise SlicesError(f"cannot read {path}: {error.strerror}") from None
+        except UnicodeDecodeError:
+            raise SlicesError(f"{path} is not UTF-8 text") from None
+
     @contextmanager
     def locked(self, mode: str, lock: int) -> Generator[FileIO]:
         """The log without a buffer, so a failed write is known here and not when the file closes."""
@@ -87,13 +132,7 @@ class LoopFolder:
             raise SlicesError(f"cannot use {self.log}: {error.strerror}") from None
 
     def plan(self) -> Plan:
-        path = self.path / "plan.md"
-        try:
-            return parse_plan(path.read_text(encoding="utf-8"))
-        except OSError as error:
-            raise SlicesError(f"cannot read {path}: {error.strerror}") from None
-        except UnicodeDecodeError:
-            raise SlicesError(f"{path} is not UTF-8 text") from None
+        return parse_plan(self.read(self.path / "plan.md"))
 
     def parse(self, content: bytes) -> tuple[Event, ...]:
         if content and not content.endswith(b"\n"):

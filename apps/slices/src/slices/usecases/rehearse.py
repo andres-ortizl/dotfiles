@@ -1,0 +1,49 @@
+from collections.abc import Callable, Sequence
+from datetime import datetime
+from pathlib import Path
+
+from slices.domain.checks import could_not_run, problems_of
+from slices.domain.errors import Problems
+from slices.domain.events import Actor, Draft, Event, RehearsalFinished
+from slices.domain.plan import Plan
+from slices.ports import LoopStore, Shell
+
+
+def rehearse(
+    slice_name: str,
+    folder: Path,
+    *,
+    loops: LoopStore,
+    shell: Shell,
+    clock: Callable[[], datetime],
+    immutable: Sequence[str] = (),
+) -> Event:
+    """Run the checks of a slice before the work, so a command that cannot run is found now.
+
+    A check may fail here, because nothing is done yet. It may not fail to start.
+    """
+    plan = loops.load().plan
+    slice = plan.slice(slice_name)
+    if problems := problems_of(slice, immutable):
+        raise Problems(f"the plan of {slice.id} needs changes", problems)
+    new_files = plan.new_files(slice.id)
+    exits, broken = {}, []
+    for check in slice.checks:
+        if not check.runs_alone:
+            continue
+        outcome = shell.run(check.text, folder)
+        evidence = loops.keep_evidence("rehearsal", slice.id, check, outcome)
+        if reason := could_not_run(outcome, new_files):
+            broken.append(f"{check.id} could not run: {reason}; see {evidence}")
+        elif outcome.exit is not None:
+            exits[check.id] = outcome.exit
+    if broken:
+        raise Problems(f"{slice.id} is not rehearsed", broken)
+    data = RehearsalFinished(slice.fingerprint, exits)
+    draft = Draft(data, Actor.MAIN, slice.id)
+    (event,) = loops.extend(lambda loop: loop.admit([draft], clock()))
+    return event
+
+
+def slices_to_rehearse(plan: Plan, names: Sequence[str]) -> list[str]:
+    return [plan.slice_id(name) for name in names] or list(plan.slices)

@@ -1,0 +1,211 @@
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
+from datetime import datetime
+from pathlib import Path
+
+from slices.domain.checks import Outcome
+from slices.domain.errors import Problems, SlicesError, listed
+from slices.domain.events import (
+    Actor,
+    AssignmentIssued,
+    DecisionMade,
+    Draft,
+    Event,
+    EventData,
+    FollowupOpened,
+    NoticeRaised,
+    ReportRejected,
+    ReportSubmitted,
+    ReviewFinished,
+    SliceStopped,
+)
+from slices.domain.loop import Loop
+from slices.domain.plan import Check
+from slices.domain.progress import Progress
+from slices.domain.report import (
+    CoderReport,
+    Notice,
+    Report,
+    ReviewerReport,
+    Severity,
+    Verdict,
+    coder_problems,
+    reviewer_problems,
+    unproven_tests,
+)
+from slices.ports import LoopStore, Repository, Shell
+
+LAST_LINES = 15
+Clock = Callable[[], datetime]
+
+
+@dataclass(frozen=True)
+class Task:
+    """An open assignment of a slice."""
+
+    progress: Progress
+    role: Actor
+    round: int
+    issued: AssignmentIssued
+
+
+def open_task(loop: Loop, slice_name: str) -> Task:
+    progress = loop.progress(slice_name)
+    event = progress.open_assignment
+    if not event or not isinstance(event.data, AssignmentIssued) or not event.round:
+        raise SlicesError(
+            f"{progress.slice.id} is {progress.state} and nobody has an assignment on it;"
+            " a report is handed in once"
+        )
+    return Task(progress, event.by, event.round, event.data)
+
+
+def submit_coder(
+    task: Task,
+    report: CoderReport,
+    *,
+    loops: LoopStore,
+    repository: Repository,
+    shell: Shell,
+    clock: Clock,
+) -> Sequence[Event]:
+    """Accept the work of a coder when every check passes on the commit that they name."""
+    if report.stop:
+        data = SliceStopped(report.stop.gate, report.stop.reason)
+        return keep(task, data, report, loops, clock)
+    slice = task.progress.slice
+    worktree = Path(task.issued.worktree)
+    if problems := coder_problems(report, [check.id for check in slice.paid]):
+        raise refusal(problems)
+    if not task.progress.is_rehearsed:
+        raise SlicesError(
+            f"the checks of {slice.id} changed after the rehearsal; run `slices rehearse`"
+        )
+    head = repository.resolve_commit(worktree, report.head or "")
+    check_commit(worktree, head, repository)
+    if not repository.contains(worktree, task.issued.base, head):
+        raise SlicesError(
+            f"{head[:10]} does not come from the base {task.issued.base[:10]}; after a rebase,"
+            " ask for the assignment again with --base"
+        )
+    added = repository.added_files(worktree, task.issued.base, head)
+    if problems := unproven_tests(report, added):
+        raise refusal(problems)
+
+    known = task.progress.passed_at(head)
+    passed, failed = [], []
+    for check in slice.checks:
+        if not check.runs_alone:
+            continue
+        if check.id in known:
+            passed.append(check.id)
+            continue
+        outcome = shell.run(check.text, worktree)
+        evidence = loops.keep_evidence("checks", slice.id, check, outcome)
+        if check.is_met(outcome.exit, outcome.output):
+            passed.append(check.id)
+        else:
+            failed.append((check, failure(check, outcome, evidence)))
+    check_commit(worktree, head, repository, after=True)
+    if failed:
+        ids = tuple(check.id for check, _ in failed)
+        data = ReportRejected(head, ids, tuple(passed))
+        add(task, [data], loops, clock)
+        raise refusal([text for _, text in failed])
+    data = ReportSubmitted(head, report.summary, report_path(task), tuple(passed))
+    return keep(task, data, replace(report, head=head), loops, clock)
+
+
+def submit_reviewer(
+    task: Task,
+    report: ReviewerReport,
+    *,
+    loops: LoopStore,
+    repository: Repository,
+    clock: Clock,
+) -> Sequence[Event]:
+    if problems := reviewer_problems(report, task.round):
+        raise refusal(problems)
+    head = repository.resolve_commit(Path(task.issued.worktree), report.head)
+    data = ReviewFinished(
+        head,
+        report.verdict,
+        report.count(Severity.BLOCKS) + report.count(Severity.MUST_FIX),
+        report.count(Severity.SHOULD_FIX),
+        report_path(task),
+    )
+    return keep(task, data, replace(report, head=head), loops, clock)
+
+
+def keep(
+    task: Task, data: EventData, report: Report, loops: LoopStore, clock: Clock
+) -> Sequence[Event]:
+    """The report as a file, with its facts and what it leaves for others as events."""
+    return add(task, [data, *loose_ends(report)], loops, clock, report)
+
+
+def add(
+    task: Task,
+    items: Sequence[EventData],
+    loops: LoopStore,
+    clock: Clock,
+    report: Report | None = None,
+) -> Sequence[Event]:
+    slice_id = task.progress.slice.id
+    drafts = [Draft(data, task.role, slice_id, round=task.round) for data in items]
+
+    def change(loop: Loop) -> list[Event]:
+        events = loop.admit(drafts, clock())
+        if report:
+            loops.keep_report(report_path(task), report)
+        return events
+
+    return loops.extend(change)
+
+
+def loose_ends(report: Report) -> list[EventData]:
+    ends: list[EventData] = [notice(item) for item in report.notices]
+    if isinstance(report, CoderReport):
+        ends += [
+            DecisionMade(item.chosen, item.over, item.why, item.revert)
+            for item in report.decisions
+        ]
+    elif report.verdict is Verdict.SHIP:
+        ends += [
+            FollowupOpened(f"{finding.title}: {finding.problem}", finding.location)
+            for finding in report.findings
+        ]
+    return ends
+
+
+def notice(item: Notice) -> NoticeRaised:
+    return NoticeRaised(item.text, item.scope, item.fix)
+
+
+def report_path(task: Task) -> str:
+    return f"reports/{task.progress.slice.id}-{task.role}-r{task.round}.json"
+
+
+def check_commit(
+    worktree: Path, head: str, repository: Repository, *, after: bool = False
+) -> None:
+    """The checks run on files, so the files must be the ones of the commit."""
+    if (now := repository.resolve_commit(worktree, "HEAD")) != head:
+        raise SlicesError(f"{worktree} is at {now[:10]}, not at the head {head[:10]}")
+    if changed := repository.changes(worktree):
+        why = (
+            "the checks changed files that git follows or does not ignore"
+            if after
+            else "commit these files or remove them"
+        )
+        raise SlicesError(f"{why}: {listed(changed)}")
+
+
+def failure(check: Check, outcome: Outcome, evidence: Path) -> str:
+    ended = "it did not end in time" if outcome.exit is None else f"exit {outcome.exit}"
+    last = "\n".join(outcome.output.rstrip().splitlines()[-LAST_LINES:])
+    return f"{check} gave {ended}; the whole output is in {evidence}\n{last}"
+
+
+def refusal(problems: Sequence[str]) -> SlicesError:
+    return Problems("the report is refused", problems)

@@ -8,14 +8,17 @@ from typing import Protocol
 from atelier.harness import CommandRun
 
 from slices.domain.assignment import Assignment
+from slices.domain.checks import Outcome
 from slices.domain.errors import SlicesError
 from slices.domain.events import Event
 from slices.domain.loop import Loop
+from slices.domain.plan import Check
 from slices.domain.pull_request import (
     ParentPullRequest,
     PullRequest,
     PullRequestRef,
 )
+from slices.domain.report import CoderReport, Report, ReviewerReport
 
 
 class HostError(SlicesError):
@@ -46,6 +49,38 @@ class Repository(Protocol):
     ) -> AbstractContextManager[Path]:
         """The same folder as `worktree`, in a second checkout at `sha` that is removed on exit."""
         ...
+
+    def top(self, folder: Path) -> Path:
+        """The first folder of the checkout that `folder` is in."""
+        ...
+
+    def is_linked(self, worktree: Path) -> bool:
+        """True for a second worktree, false for the main checkout."""
+        ...
+
+    def branch(self, worktree: Path) -> str | None: ...
+
+    def start_branch(self, worktree: Path, branch: str, base: str) -> None:
+        """Make the branch at `base` and switch the worktree to it."""
+        ...
+
+    def add_worktree(self, repository: Path, branch: str, base: str) -> Path:
+        """A new worktree on a new branch, ready to work in."""
+        ...
+
+    def changes(self, worktree: Path) -> list[str]:
+        """The files that are not as they are in the last commit, also the new ones."""
+        ...
+
+    def contains(self, worktree: Path, ancestor: str, commit: str) -> bool:
+        """True when `ancestor` is `commit` or comes before it."""
+        ...
+
+    def added_files(self, worktree: Path, base: str, head: str) -> list[str]: ...
+
+
+class Shell(Protocol):
+    def run(self, command: str, folder: Path) -> Outcome: ...
 
 
 class PythonEnvironment(Protocol):
@@ -84,6 +119,30 @@ class LoopStore(Protocol):
 
     def drop_output(self, staged: Path) -> None:
         """Forget an output that no event took."""
+        ...
+
+    @property
+    def name(self) -> str: ...
+
+    @property
+    def path(self) -> Path: ...
+
+    def keep_evidence(
+        self, kind: str, slice_id: str, check: Check, outcome: Outcome
+    ) -> Path:
+        """Write how a check ended, over the last time that it ran; `kind` is `checks` or `rehearsal`."""
+        ...
+
+    def keep_report(self, path: str, report: Report) -> None:
+        """Store a report at a path in the loop's folder; only `change` may call it."""
+        ...
+
+    def coder_report(self, path: str) -> CoderReport: ...
+
+    def reviewer_report(self, path: str) -> ReviewerReport: ...
+
+    def scratch(self, slice_id: str) -> Path:
+        """A folder for the files of an agent that nobody keeps."""
         ...
 
 

@@ -16,10 +16,10 @@ from slices.domain.events import (
     Scope,
 )
 from slices.domain.loop import Loop
-from slices.domain.plan import Plan
+from slices.domain.plan import parse_plan
 
 NOW = datetime(2026, 12, 25, 10, tzinfo=UTC)
-PLAN = Plan({"S1-first": "One", "S2-second": "Two"})
+PLAN = parse_plan("### S1-first: One\n### S2-second: Two\n")
 DECISION = DecisionMade("a table", over="a list", why="shorter", revert="git revert")
 NOTICE = NoticeRaised("the suite is slow", Scope.REPO)
 FOLLOWUP = FollowupOpened("a name is unclear", "a.py:3")

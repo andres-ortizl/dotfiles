@@ -6,9 +6,9 @@ without that, one long line takes minutes.
 
 import re
 from collections.abc import Collection, Mapping
-from dataclasses import dataclass, fields, replace
-
-from slices.domain.events import EventData
+from dataclasses import dataclass, fields, is_dataclass, replace
+from enum import Enum
+from typing import Any
 
 REDACTED = "[redacted]"
 SHORTEST_KNOWN = 8
@@ -148,13 +148,21 @@ class Redactor:
             text = pattern.sub(without_value, text)
         return text
 
-    def data(self, data: EventData) -> EventData:
-        changes = {}
-        for field in fields(data):
-            value = getattr(data, field.name)
-            if isinstance(value, str) and (clean := self.text(value)) != value:
-                changes[field.name] = clean
-        return replace(data, **changes)
+    def data(self, data: Any) -> Any:
+        """The same value, at any depth, without the secrets of its texts."""
+        match data:
+            case Enum():
+                return data
+            case str():
+                return self.text(data)
+            case tuple():
+                return tuple(self.data(item) for item in data)
+            case dict():
+                return {key: self.data(value) for key, value in data.items()}
+            case _ if is_dataclass(data) and not isinstance(data, type):
+                clean = {f.name: self.data(getattr(data, f.name)) for f in fields(data)}
+                return replace(data, **clean)
+        return data
 
 
 def known_secrets(environment: Mapping[str, str]) -> frozenset[str]:

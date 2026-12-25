@@ -1,6 +1,7 @@
+import json
 import subprocess
 import sys
-from collections.abc import Generator
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -8,19 +9,21 @@ from slices.domain.errors import SlicesError
 
 
 def git(*arguments: str, cwd: Path) -> str:
+    return run(["git", *arguments], cwd)
+
+
+def run(command: Sequence[str], cwd: Path) -> str:
+    if not cwd.is_dir():
+        raise SlicesError(f"{cwd} is not a folder")
     try:
         done = subprocess.run(
-            ["git", "-C", str(cwd), *arguments],
-            check=False,
-            capture_output=True,
-            text=True,
+            command, check=False, capture_output=True, text=True, cwd=cwd
         )
     except FileNotFoundError:
-        raise SlicesError("git is not installed") from None
+        raise SlicesError(f"{command[0]} is not installed") from None
     if done.returncode:
         reason = (done.stderr.strip().splitlines() or ["no error output"])[0]
-        command = " ".join(arguments[:2])
-        raise SlicesError(f"`git {command}` failed in {cwd} ({reason})")
+        raise SlicesError(f"`{' '.join(command[:3])}` failed in {cwd} ({reason})")
     return done.stdout.strip()
 
 
@@ -59,6 +62,49 @@ class GitRepository:
                 git("worktree", "remove", "--force", str(path), cwd=worktree)
             except SlicesError:
                 self.discard_empty(path, remove)
+
+    def top(self, folder: Path) -> Path:
+        return Path(git("rev-parse", "--show-toplevel", cwd=folder))
+
+    def is_linked(self, worktree: Path) -> bool:
+        own, common = git(
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-dir",
+            "--git-common-dir",
+            cwd=worktree,
+        ).splitlines()
+        return own != common
+
+    def branch(self, worktree: Path) -> str | None:
+        return git("branch", "--show-current", cwd=worktree) or None
+
+    def start_branch(self, worktree: Path, branch: str, base: str) -> None:
+        git("switch", "--no-track", "-c", branch, base, cwd=worktree)
+
+    def add_worktree(self, repository: Path, branch: str, base: str) -> Path:
+        """With `wt`, which runs the hooks that prepare a worktree of each repository."""
+        made = run(
+            ["wt", "switch", "--create", branch, "--base", base]
+            + ["--no-cd", "-y", "--format", "json"],
+            cwd=repository,
+        )
+        return Path(json.loads(made)["path"])
+
+    def changes(self, worktree: Path) -> list[str]:
+        """`-z`, because git quotes an unusual name without it."""
+        listed = git("status", "--porcelain", "-z", "--no-renames", cwd=worktree)
+        return [entry.strip()[2:].strip() for entry in listed.split("\0") if entry]
+
+    def contains(self, worktree: Path, ancestor: str, commit: str) -> bool:
+        common = ["merge-base", ancestor, commit]
+        return git(*common, cwd=worktree) == ancestor
+
+    def added_files(self, worktree: Path, base: str, head: str) -> list[str]:
+        listed = git(
+            "diff", "--name-only", "--diff-filter=A", "-z", base, head, cwd=worktree
+        )
+        return [name for name in listed.split("\0") if name]
 
     def discard_empty(self, path: Path, remove: str) -> None:
         """Git does not know the folder when `worktree add` failed early; the result of the tests matters more."""

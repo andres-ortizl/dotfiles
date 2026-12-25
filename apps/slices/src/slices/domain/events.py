@@ -37,9 +37,8 @@ class Result(StrEnum):
 
 
 @dataclass(frozen=True)
-class EventData:
-    type: ClassVar[str]
-    id_prefix: ClassVar[str] = "L"
+class Text:
+    """Values whose text says something: never empty, and always possible to store."""
 
     def __post_init__(self) -> None:
         for field in fields(self):
@@ -52,6 +51,12 @@ class EventData:
                 value.encode()
             except UnicodeEncodeError:
                 raise SlicesError(f"{field.name} is not valid UTF-8 text") from None
+
+
+@dataclass(frozen=True)
+class EventData(Text):
+    type: ClassVar[str]
+    id_prefix: ClassVar[str] = "L"
 
 
 @dataclass(frozen=True)
@@ -123,11 +128,136 @@ class CommandFinished(EventData):
     task: str | None = None
 
 
+@dataclass(frozen=True)
+class LoopStarted(EventData):
+    """The user approved the plan; `approval` is what they said."""
+
+    type = "loop.started"
+    approval: str
+
+
+@dataclass(frozen=True)
+class LoopFinished(EventData):
+    """Nothing is left; `retro` says what the loop taught."""
+
+    type = "loop.finished"
+    retro: str
+
+
+@dataclass(frozen=True)
+class RehearsalFinished(EventData):
+    """Every check of a slice could run before the work; `exits` is how each one ended then.
+
+    `checks` changes when somebody changes a command in the plan.
+    """
+
+    type = "rehearsal.finished"
+    checks: str
+    exits: dict[str, int]
+
+
+@dataclass(frozen=True)
+class AssignmentIssued(EventData):
+    """An agent asked for its work; `head` is the commit that a reviewer reads."""
+
+    type = "assignment.issued"
+    worktree: str
+    base: str
+    branch: str | None = None
+    head: str | None = None
+
+
+@dataclass(frozen=True)
+class ReportSubmitted(EventData):
+    """A coder's work whose checks all passed at `head`; the whole report is in the file `report`."""
+
+    type = "report.submitted"
+    head: str
+    summary: str
+    report: str
+    passed: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class ReportRejected(EventData):
+    """A coder's work with a check that failed; the ones that passed need not run again at `head`."""
+
+    type = "report.rejected"
+    head: str
+    failed: tuple[str, ...]
+    passed: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class ReviewFinished(EventData):
+    """A review of the commit `head`; the whole report is in the file `report`."""
+
+    type = "review.finished"
+    head: str
+    verdict: str
+    must_fix: int
+    should_fix: int
+    report: str
+
+
+@dataclass(frozen=True)
+class SliceStopped(EventData):
+    """The coder met a decision that is not theirs."""
+
+    type = "slice.stopped"
+    gate: str
+    reason: str
+
+
+@dataclass(frozen=True)
+class SliceFinished(EventData):
+    """The end of a slice without a PR; `result` says where its work is, or why there is none."""
+
+    type = "slice.finished"
+    result: str
+
+
+@dataclass(frozen=True)
+class PrOpened(EventData):
+    type = "pr.opened"
+    pr: str
+
+
+@dataclass(frozen=True)
+class PrMerged(EventData):
+    type = "pr.merged"
+    pr: str
+    commit: str
+
+
 BY_HAND: dict[str, type[EventData]] = {
     data.type: data
-    for data in (DecisionMade, NoticeRaised, FollowupOpened, ItemClosed, NoteAdded)
+    for data in (
+        DecisionMade,
+        NoticeRaised,
+        FollowupOpened,
+        ItemClosed,
+        NoteAdded,
+        LoopStarted,
+        PrOpened,
+        SliceFinished,
+        LoopFinished,
+    )
 }
-EVENT_TYPES = BY_HAND | {CommandFinished.type: CommandFinished}
+BY_CODE: dict[str, type[EventData]] = {
+    data.type: data
+    for data in (
+        RehearsalFinished,
+        AssignmentIssued,
+        CommandFinished,
+        ReportRejected,
+        ReportSubmitted,
+        SliceStopped,
+        ReviewFinished,
+        PrMerged,
+    )
+}
+EVENT_TYPES = BY_HAND | BY_CODE
 
 
 @dataclass(frozen=True)

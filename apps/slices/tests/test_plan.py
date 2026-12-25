@@ -15,7 +15,7 @@ PLAN = parse_plan("""\
 
 
 def test_the_headings_are_the_slices():
-    assert PLAN.slices == {
+    assert {slice.id: slice.name for slice in PLAN.slices.values()} == {
         "S1-first-thing": "The first thing",
         "S12-other": "Another",
         "S2-a": "One",

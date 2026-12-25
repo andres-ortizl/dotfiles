@@ -6,7 +6,6 @@ from pathlib import Path
 
 import pytest
 
-from slices.cli import main
 from slices.domain.events import Actor, CommandFinished, Draft
 from slices.domain.redaction import Redactor
 from slices.infrastructure.loop_folder import LoopFolder
@@ -26,20 +25,6 @@ def gh(tmp_path: Path, monkeypatch):
         monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
 
     return install
-
-
-@pytest.fixture
-def slices(monkeypatch, capfd):
-    def run(*arguments: str) -> tuple[int, str, str]:
-        monkeypatch.setattr("sys.argv", ["slices", *arguments])
-        with pytest.raises(SystemExit) as stop:
-            main()
-        out, err = capfd.readouterr()
-        # Python prints a text code on stderr and exits 1; pytest catches it before that.
-        code = stop.value.code
-        return (1, out, err + code) if isinstance(code, str) else (code or 0, out, err)
-
-    return run
 
 
 def view(state: str) -> str:
@@ -237,7 +222,7 @@ def test_commands_have_their_own_view(loop, slices):
 def test_nobody_records_a_command_by_hand(loop, slices):
     fields = ("command=true", "cwd=/r", "output_lines=0", "exit=0")
     code, _, err = slices("record", loop, "command.finished", "--slice", "S1", *fields)
-    assert code == 1 and "by a hook" in err
+    assert code == 1 and "never recorded by hand" in err
     assert "command.finished" not in slices("record", "--help")[1]
 
 
