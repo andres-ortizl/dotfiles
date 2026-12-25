@@ -48,7 +48,9 @@ class GitRepository:
             # Making the folder claims it: a parallel run at the same commit stops here.
             path.mkdir()
         except FileExistsError:
-            raise SlicesError(f"{path} exists; remove it with `{remove}`") from None
+            raise SlicesError(
+                f"{path} exists; another run may be using it. If none is, remove it with `{remove}`"
+            ) from None
         try:
             git("worktree", "add", "--detach", str(path), sha, cwd=worktree)
             yield path / worktree.relative_to(top)

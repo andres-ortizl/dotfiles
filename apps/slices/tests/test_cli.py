@@ -121,6 +121,18 @@ def test_run_at_sha_exits_with_the_code_of_pytest(project, slices):
     assert code == 0 and "3 passed" in out
 
 
+def test_run_at_sha_runs_the_tests_of_the_worktree_that_it_is_told_to(project, slices):
+    # The file is not committed, so only the worktree has it.
+    new = project.root / "tests/test_new.py"
+    new.write_text("def test_new():\n    import mypkg\n\n    assert mypkg.V == 2\n")
+    try:
+        chosen = ("--", "-q", "-p", "no:cacheprovider", "tests/test_new.py")
+        code, out, _ = slices("run-at-sha", str(project.root), project.parent, *chosen)
+    finally:
+        new.unlink()
+    assert code == 1 and "1 failed" in out
+
+
 def test_help(slices):
     assert "run-at-sha" in slices()[1]
     for command in ("status", "run-at-sha"):

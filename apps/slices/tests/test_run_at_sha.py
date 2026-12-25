@@ -55,7 +55,7 @@ def test_a_folder_without_an_environment_is_refused(tmp_path):
 def test_a_folder_that_another_run_holds_is_left_alone(project):
     repository = GitRepository()
     with repository.detached_worktree(project.root, project.head) as held:
-        with pytest.raises(SlicesError, match="exists; remove it"):
+        with pytest.raises(SlicesError, match="another run may be using it"):
             project.run_at(project.head)
         assert (held / "tests").is_dir()
     assert project.leftovers() == []

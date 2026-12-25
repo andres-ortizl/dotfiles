@@ -196,7 +196,7 @@ def test_the_parent_is_an_open_pr_before_a_closed_one(gh):
         {"number": 2, "state": "OPEN"},
     )
     host = GitHub(gh)
-    gh.answers = {"pr list --repo o/r --head b ": [closed, still_open]}
+    gh.answers = {"pr list --repo o/r --head b --state all ": [closed, still_open]}
     parent = host.parent_from("o/r", "b")
     assert parent and (parent.ref, parent.state) == (ref(2), State.OPEN)
     gh.answers = {"pr list": [closed]}
