@@ -47,7 +47,7 @@ For each issue, show:
 Wait for the answer. Never raise the next issue until the current one is closed. After each answer, apply it, validate it, and update `plan.md`.
 
 The user's defaults:
-- **Archive, never delete.** A personal skill goes to `config/claude/skills-archive/<name>/`, and a repo skill to `.claude/skills-archive/<name>/`.
+- **Archive, never delete.** A personal skill goes to `config/agents/skills-archive/<name>/`, and a repo skill to `.claude/skills-archive/<name>/`.
 - **Dotfiles:** commit and push to master. Remove the dangling links an archive leaves.
 - **A team repo:** a PR against its base branch, after a `reviewer` pass. Never impose the user's personal workflow or tools on the team.
 - **Prefer a guide to a rule,** and a mechanism to a sentence. A new line replaces or merges an old one.

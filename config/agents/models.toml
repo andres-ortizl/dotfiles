@@ -1,0 +1,16 @@
+# The model of each role in each harness. A role that is not here uses the default model of the harness.
+
+[claude]
+explorer = "haiku"
+coder = "sonnet"
+reviewer = "opus"
+
+[opencode]
+explorer = "openai/gpt-5.6-terra"
+coder = "openai/gpt-5.6-terra"
+reviewer = "openai/gpt-5.6-terra"
+
+[pi]
+explorer = "openai/gpt-5.6-terra:low"
+coder = "openai/gpt-5.6-terra:xhigh"
+reviewer = "openai/gpt-5.6-terra:xhigh"

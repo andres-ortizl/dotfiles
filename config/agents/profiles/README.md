@@ -1,4 +1,4 @@
-# Claude agent profiles
+# Agent profiles
 
 Personal rules per repository, added on top of the generic stack. They are Andrew's, not the team's: nothing here is committed to the repository it applies to.
 
@@ -7,23 +7,25 @@ Personal rules per repository, added on top of the generic stack. They are Andre
 | Layer | File | Loaded for |
 |---|---|---|
 | Generic rules | `dotfiles/AGENTS.md` (= `~/.claude/CLAUDE.md`) | every session and subagent, every repo |
-| Generic agents | `config/claude/agents/{explorer,coder,reviewer}.md` | the agent of that name, every repo |
+| Generic agents | `config/agents/roles/{explorer,coder,reviewer}.md` | the agent of that name, every repo |
 | Repo rules (team) | the repo's own `CLAUDE.md`, `CONTRIBUTING.md`, `.greptile/` | everyone working in that repo |
-| Repo profile (personal) | `config/claude/profiles/<repo>/<role>.md` | Andrew's sessions in that repo only |
-| Repo packs (personal) | `config/claude/profiles/<repo>/packs/<topic>.md`, indexed in `main.md` | only a task or slice whose trigger matches |
-| Repo delivery (personal) | `config/slices/<folder name>.toml`: `immutable_paths` (files that keep old text) and `[delivery]` with `mode` (`stack` with `max_prs`, or `single` with `reason`) and `bot` | the `slices` program; without a file, `stack` with 10 |
+| Repo profile (personal) | `config/agents/profiles/<repo>/<role>.md` | Andrew's sessions in that repo only |
+| Repo packs (personal) | `config/agents/profiles/<repo>/packs/<topic>.md`, indexed in `main.md` | only a task or slice whose trigger matches |
+| Repo delivery (personal) | `config/slices/<folder name>.toml`: `immutable_paths` (files that keep old text) and `[delivery]` with `mode` (`stack` with `max_prs`, or `single` with `reason`) and `bot`, and `[agents]` (`coder = "pi:openai/gpt:high"`) for loops that mix harnesses | the `slices` program; without a file, `stack` with 10 |
 | Facts | auto-memory (`~/.claude/projects/.../memory/`) | the main agent only; subagents never see it |
 
 A rule goes in the narrowest layer that holds it: a rule for every repo goes in `AGENTS.md`, a rule for one repo goes in its profile, and a fact that is not an instruction stays in memory.
 
 ## Roles
 
-| Role | Agent | Model | Profile file |
-|---|---|---|---|
-| main | the session you talk to | your session model | `main.md` |
-| explorer | `explorer` | Haiku | `explorer.md` |
-| coder | `coder` | Sonnet | `coder.md` |
-| reviewer | `reviewer` | Opus | `reviewer.md` |
+| Role | Agent | Profile file |
+|---|---|---|
+| main | the session you talk to | `main.md` |
+| explorer | `explorer` | `explorer.md` |
+| coder | `coder` | `coder.md` |
+| reviewer | `reviewer` | `reviewer.md` |
+
+The model of each role in each harness is in `config/agents/models.toml`. After a change there or in `config/agents/roles/`, run `atelier install ~/code/dotfiles/config/agents`: it writes the roles for Claude Code, OpenCode and Pi.
 
 Any other agent type gets no profile. The built-in `Explore` agent is denied (`permissions.deny: ["Agent(Explore)"]`) because it skips `CLAUDE.md`.
 

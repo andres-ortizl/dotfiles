@@ -38,7 +38,7 @@ skill-name/
     └── helper.py
 ```
 
-Place new skills under `config/claude/skills/<name>/` in the dotfiles repo. They are symlinked into `~/.claude/skills/` by dotbot. Do not write directly into `~/.claude/skills/`.
+Place new skills under `config/agents/skills/<name>/` in the dotfiles repo. They are symlinked into `~/.claude/skills/` by dotbot. Do not write directly into `~/.claude/skills/`.
 
 ## SKILL.md template
 
@@ -219,4 +219,4 @@ Testing:
 
 - [ ] Tested against at least one realistic scenario in a fresh session
 - [ ] Triggers fire correctly (try the keywords from the description)
-- [ ] Skill is in `config/claude/skills/<name>/`, not directly in `~/.claude/skills/`
+- [ ] Skill is in `config/agents/skills/<name>/`, not directly in `~/.claude/skills/`

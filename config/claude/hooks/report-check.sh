@@ -6,7 +6,7 @@ input=$(cat)
 [ "$(jq -r '.stop_hook_active // false' <<<"$input")" = true ] && exit 0
 # An agent with an assignment of a loop hands its report to `slices submit`, which checks it.
 agent=$(jq -r '.agent_id // ""' <<<"$input")
-[ -n "$agent" ] && [ -f "${XDG_STATE_HOME:-$HOME/.local/state}/slices/agents/$agent/assignment" ] && exit 0
+[ -n "$agent" ] && [ -d "${XDG_STATE_HOME:-$HOME/.local/state}/slices/agents/$agent" ] && exit 0
 
 report=$(jq -r '.last_assistant_message // ""' <<<"$input")
 ending=$(tail -c 1500 <<<"$report")

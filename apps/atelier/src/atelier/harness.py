@@ -11,7 +11,7 @@ Payload = Mapping[str, Any]
 class CommandRun:
     """A shell command of an agent.
 
-    `exit` is None when nobody knows how it ended. `task` is the harness's name for a command in
+    `agent` is any name that stays the same while it works. `exit` is None when nobody knows how it ended. `task` is the harness's name for a command in
     the background, and `output_file` is where that command writes.
     """
 

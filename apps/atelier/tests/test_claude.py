@@ -3,9 +3,9 @@ from pathlib import Path
 
 import pytest
 
-from atelier.claude import LONGEST_OUTPUT, read_output
 from atelier.harness import CommandRun
 from atelier.harnesses import HARNESSES
+from atelier.text import LONGEST_OUTPUT, read_output
 
 # Payloads of Claude Code 2.1.358, with the paths and the ids changed.
 PAYLOADS = json.loads((Path(__file__).parent / "claude_payloads.json").read_text())
@@ -43,9 +43,7 @@ def test_a_command_that_ended(name, expected):
     assert run == CommandRun("agent1", expected[0], "/home/dev/repo", *expected[1:])
 
 
-@pytest.mark.parametrize(
-    "name", ["of_the_main_agent", "before_the_command", "agent_stop", "other_tool"]
-)
+@pytest.mark.parametrize("name", ["before_the_command", "agent_stop", "other_tool"])
 def test_a_payload_that_is_not_the_end_of_an_agents_command(name):
     assert claude.read_command(PAYLOADS[name]) is None
 
@@ -118,6 +116,13 @@ def test_background_commands_end_with_their_agent(tmp_path):
     assert [run.running for run in ended] == [False] * 3
     assert ended[0].output == "bgdone\n"
     assert ended[2].output == "[the output is lost: No such file or directory]\n"
+
+
+def test_the_main_agent_is_its_session():
+    run = claude.read_command(PAYLOADS["of_the_main_agent"])
+    assert run is not None and run.agent == "session-1"
+    stop = {"hook_event_name": "Stop", "session_id": "session-1"}
+    assert claude.stopped_agent(stop) == "session-1"
 
 
 def test_a_very_long_output_keeps_its_end(tmp_path):

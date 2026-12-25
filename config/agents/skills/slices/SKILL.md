@@ -24,6 +24,7 @@ Never edit the files of the program. The state of a slice is worked out from the
 | see what blocks some PRs | `slices status <PR>...` (`--wait`, `--check`) |
 | try the checks of the plan before the work | `slices rehearse <loop> [SLICE...]` |
 | get the next round of a slice, as the agent that does it | `slices assignment <loop> <slice> --role coder\|reviewer` |
+| start the agents of some slices, in any harness | `slices run <loop> [SLICE...]` |
 | hand in a report | the command that the assignment prints |
 | write a fact by hand | `slices record <loop> <type> --slice <id> field=value...`; `--help` has the types |
 | read the facts | `slices log <loop>` (`--type`, `--slice`, `--open`, `--since`, `--id L12`) |
@@ -35,7 +36,7 @@ A slice answers to its id or its number: `S3-routes` or `S3`. When a command ref
 
 ## Packs
 
-A pack is a short file of rules for one kind of slice. The generic ones are in [`packs/`](packs/). Those of a repository are in its profile, `~/code/dotfiles/config/claude/profiles/<repo>/packs/`.
+A pack is a short file of rules for one kind of slice. The generic ones are in [`packs/`](packs/). Those of a repository are in its profile, `~/code/dotfiles/config/agents/profiles/<repo>/packs/`.
 
 | Pack | For a slice that |
 |---|---|
@@ -92,6 +93,20 @@ The program works out the round, picks the worktree, prints the work, runs the c
 - `--base <commit>` starts from another commit: the head of the slice that it depends on, or the new base after a rebase.
 - After `fix`, start the coder again, then the reviewer. After three rounds without a pass, the slice waits for the user.
 - For a small slice you can be the coder: run the two commands yourself. The reviewer is always another agent.
+
+### Other harnesses
+
+A role can run in Claude Code, OpenCode or Pi, each with its own model. When the user asks for it, write it in the plan, before the slices:
+
+```
+**Agents:** coder = pi:openai/gpt-5.6-terra:high, reviewer = claude:opus
+```
+
+A role without a model uses the one in `config/agents/models.toml`. `[agents]` in `~/.config/slices/<repo>.toml` sets it for every loop of the repository. A role that nobody names runs in `claude`.
+
+Such a loop runs with `slices run <loop> [SLICE...]`, in the background. It starts the coder and the reviewer of each slice in turn until the slice passes or waits for the user, and runs several slices at once. Without names it takes every slice that can go on. `--base` is the commit that new slices start from.
+
+### Several slices in Claude
 
 Two or more independent slices at once run through the workflow, never as agents that you start side by side:
 

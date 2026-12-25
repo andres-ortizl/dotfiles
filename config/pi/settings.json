@@ -45,42 +45,9 @@
     "maxRetries": 3
   },
   "subagents": {
-    "agentOverrides": {
-      "context-builder": {
-        "model": "openai/gpt-5.6-terra",
-        "thinking": "xhigh"
-      },
-      "delegate": {
-        "model": "openai/gpt-5.6-terra",
-        "thinking": "xhigh"
-      },
-      "oracle": {
-        "model": "openai/gpt-5.6-terra",
-        "thinking": "xhigh"
-      },
-      "planner": {
-        "model": "openai/gpt-5.6-terra",
-        "thinking": "xhigh"
-      },
-      "researcher": {
-        "model": "openai/gpt-5.6-terra",
-        "thinking": "xhigh"
-      },
-      "reviewer": {
-        "model": "openai/gpt-5.6-terra",
-        "thinking": "xhigh"
-      },
-      "scout": {
-        "model": "openai/gpt-5.6-terra",
-        "thinking": "xhigh"
-      },
-      "worker": {
-        "model": "openai/gpt-5.6-terra",
-        "thinking": "xhigh"
-      }
-    },
     "defaultModel": "openai/gpt-5.6-terra",
-    "defaultThinking": "xhigh"
+    "defaultThinking": "xhigh",
+    "disableBuiltins": true
   },
   "terminal": {
     "imageWidthCells": 60,

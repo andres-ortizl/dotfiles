@@ -7,12 +7,11 @@ from dataclasses import replace
 from pathlib import Path
 
 from atelier.harness import CommandRun, Payload
+from atelier.text import clean, read_output
 
 FAILURE = re.compile(r"Exit code (\d+)(?:\n|$)")
 TASK_ID = re.compile(r"<task-id>([^<]+)</task-id>")
 TASK_EXIT = re.compile(r"exit code (\d+)\)?</summary>")
-LONGEST_OUTPUT = 2_000_000
-LONGEST_LINE = 10_000
 
 
 class Claude:
@@ -22,12 +21,11 @@ class Claude:
         if (
             event not in ("PostToolUse", "PostToolUseFailure")
             or payload.get("tool_name") != "Bash"
-            or not payload.get("agent_id")
         ):
             return None
         milliseconds = payload.get("duration_ms")
         run = CommandRun(
-            agent=payload["agent_id"],
+            agent=agent_of(payload),
             command=clean(payload["tool_input"]["command"]),
             cwd=clean(payload["cwd"]),
             seconds=milliseconds / 1000 if milliseconds is not None else None,
@@ -37,15 +35,15 @@ class Claude:
         return with_error(run, payload["error"])
 
     def stopped_agent(self, payload: Payload) -> str | None:
-        if payload.get("hook_event_name") != "SubagentStop":
-            return None
-        return payload.get("agent_id")
+        ends = ("SubagentStop", "Stop")
+        return agent_of(payload) if payload.get("hook_event_name") in ends else None
 
     def finish(
         self, payload: Payload, running: Sequence[CommandRun]
     ) -> list[CommandRun]:
         """Only the agent's transcript says how a background command ended; nothing else is read."""
-        exits = task_exits(Path(payload["agent_transcript_path"])) if running else {}
+        transcript = payload.get("agent_transcript_path") or payload["transcript_path"]
+        exits = task_exits(Path(transcript)) if running else {}
         return [
             replace(
                 run,
@@ -55,6 +53,11 @@ class Claude:
             )
             for run in running
         ]
+
+
+def agent_of(payload: Payload) -> str:
+    """The main agent has no id of its own, so it is its session."""
+    return payload.get("agent_id") or payload["session_id"]
 
 
 def with_response(run: CommandRun, response: Payload) -> CommandRun:
@@ -110,24 +113,3 @@ def task_exits(transcript: Path) -> dict[str | None, int]:
         if task and code:
             exits[task[1]] = int(code[1])
     return exits
-
-
-def read_output(path: Path) -> str:
-    """The end of a very long output, from the start of a line; the end says why a command failed."""
-    try:
-        with path.open("rb") as file:
-            size = file.seek(0, 2)
-            left_out = max(0, size - LONGEST_OUTPUT)
-            file.seek(left_out)
-            if left_out:
-                left_out += len(file.readline(LONGEST_LINE))
-            content = file.read()
-    except OSError as error:
-        return f"[the output is lost: {error.strerror}]\n"
-    text = content.decode(errors="replace")
-    return f"[the first {left_out} bytes are left out]\n{text}" if left_out else text
-
-
-def clean(text: str) -> str:
-    """JSON can carry halves of characters that no file can hold."""
-    return text.encode(errors="replace").decode()

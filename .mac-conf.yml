@@ -51,9 +51,8 @@
     ~/.factory/AGENTS.md: AGENTS.md
     ~/.claude/CLAUDE.md: AGENTS.md
     ~/.claude/commands: config/claude/commands/**
-    ~/.claude/skills/: config/claude/skills/*
+    ~/.claude/skills/: config/agents/skills/*
     ~/.config/slices: config/slices/**
-    ~/.claude/agents: config/claude/agents/**
     ~/.claude/workflows: config/claude/workflows/**
     ~/.config/nvim/init.lua: config/nvim/init.lua
     ~/.config/nvim/stylua.toml: config/nvim/stylua.toml
@@ -66,9 +65,10 @@
     ~/.factory/mcp.json: config/factory/mcp.json
     ~/.pi/agent/settings.json: config/pi/settings.json
     ~/.pi/agent/AGENTS.md: AGENTS.md
-    ~/.pi/agent/skills: config/claude/skills
+    ~/.pi/agent/skills: config/agents/skills
     ~/.skills-library/design: config/skills-library/design
     ~/.pi/agent/themes: config/pi/themes
+    ~/.pi/agent/extensions/slices.ts: config/pi/extensions/slices.ts
     ~/.config/kilo/kilo.jsonc: config/kilo/kilo.jsonc
     ~/.config/kilo/tui.jsonc: config/kilo/tui.jsonc
     ~/.t3/userdata/settings.json: config/t3/settings_mac.json
@@ -77,4 +77,5 @@
 - shell:
     - [git submodule update --init --recursive, Installing submodules]
     - [bash config/raycast/preferences.sh, Applying Raycast preferences]
+    - [bash apps/atelier/install.sh, Installing atelier and the roles of the agents]
     - [bash apps/slices/install.sh, Installing slices]

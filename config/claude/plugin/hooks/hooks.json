@@ -65,6 +65,15 @@
             "type": "command"
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "command": "/Users/andrew/.local/bin/slices-hook claude",
+            "timeout": 30,
+            "type": "command"
+          }
+        ]
       }
     ],
     "SubagentStart": [

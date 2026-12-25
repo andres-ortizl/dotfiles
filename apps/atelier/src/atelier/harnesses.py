@@ -2,5 +2,6 @@
 
 from atelier.claude import Claude
 from atelier.harness import Harness
+from atelier.pi import Pi
 
-HARNESSES: dict[str, Harness] = {"claude": Claude()}
+HARNESSES: dict[str, Harness] = {"claude": Claude(), "pi": Pi()}

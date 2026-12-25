@@ -58,14 +58,14 @@ def unversioned_skill_files() -> list[str]:
 def unlinked_tracked_files() -> list[str]:
     """Files git tracks in the dotfiles skills folder that ~/.claude/skills does not show."""
     tracked = subprocess.run(
-        ["git", "-C", str(DOTFILES), "ls-files", "config/claude/skills"],
+        ["git", "-C", str(DOTFILES), "ls-files", "config/agents/skills"],
         capture_output=True,
         text=True,
         check=True,
     ).stdout.split()
     missing = []
     for rel in tracked:
-        sub = Path(rel).relative_to("config/claude/skills")
+        sub = Path(rel).relative_to("config/agents/skills")
         if (
             not (CLAUDE / "skills" / sub).exists()
             and not (CLAUDE / "skills" / sub.parts[0]).is_symlink()

@@ -3,7 +3,7 @@
 # SessionStart context never reaches subagents, so each role gets its file through SubagentStart.
 # Fails open: any problem prints {} so a session never breaks on its profile.
 
-profiles=/Users/andrew/code/dotfiles/config/claude/profiles
+profiles=/Users/andrew/code/dotfiles/config/agents/profiles
 
 input=$(cat)
 event=$(printf '%s' "$input" | jq -r '.hook_event_name // empty' 2>/dev/null)

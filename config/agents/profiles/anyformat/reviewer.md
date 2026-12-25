@@ -2,7 +2,7 @@
 
 Your rules are the PR bot's rules, so a slice you pass does not fail Greptile.
 
-- Before the diff, read the rule files for every touched path, as `~/code/dotfiles/config/claude/profiles/anyformat/rule-files.md` lists them.
+- Before the diff, read the rule files for every touched path, as `~/code/dotfiles/config/agents/profiles/anyformat/rule-files.md` lists them.
 - A broken rule from any of these files is a blocking finding. Never rate a rule violation "acceptable" or "close to the line": it complies, or it is a finding.
 - Rank findings P0, P1, P2 the way Greptile does, so the two reviews compare one to one.
 - Cite the rule each rule-based finding breaks as `<file>:<line>`. A finding with no rule to cite is your judgement: say so.

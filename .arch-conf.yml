@@ -11,6 +11,10 @@
     ~/.config:
       recursive: true
 
+# It was a link to config/pi/agents, and the files of atelier go in it now.
+- shell:
+    - '[ ! -L ~/.pi/agent/agents ] || rm ~/.pi/agent/agents'
+
 - link:
     ~/.zshrc: config/.zshrc_arch
     ~/.bashrc: config/.bashrc
@@ -51,10 +55,10 @@
     ~/.config/zed/debug.json: config/zed/debug_python_example.json
     ~/.pi/agent/settings.json: config/pi/settings.json
     ~/.pi/agent/AGENTS.md: AGENTS.md
-    ~/.pi/agent/skills: config/claude/skills
+    ~/.pi/agent/skills: config/agents/skills
     ~/.pi/agent/themes: config/pi/themes
     ~/.pi/agent/extensions: config/pi/extensions
-    ~/.pi/agent/agents: config/pi/agents
+    ~/.pi/agent/agents/: config/pi/agents/*
     ~/.config/gitui: config/gitui/**
     ~/.config/keybindings-helper: config/keybindings-helper/**
     ~/.config/delta: config/delta/**
