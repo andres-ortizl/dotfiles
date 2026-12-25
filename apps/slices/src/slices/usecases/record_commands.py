@@ -3,7 +3,7 @@ from datetime import datetime
 
 from atelier.harness import CommandRun
 
-from slices.domain.assignment import Assignment, find_assignment
+from slices.domain.assignment import Assignment, asks_for_assignment, find_assignment
 from slices.domain.events import CommandFinished, Draft, Event
 from slices.domain.loop import Loop
 from slices.ports import AgentStore, LoopStore
@@ -15,12 +15,11 @@ Clock = Callable[[], datetime]
 def record_command(
     run: CommandRun, agents: AgentStore, open_loop: OpenLoop, clock: Clock
 ) -> None:
-    """Keep a command of an agent that has an assignment; the assignment is a command too."""
-    asked = "slices assignment" in run.command and run.exit == 0
-    if asked and (assignment := find_assignment(run.output)):
-        agents.assign(run.agent, assignment)
-        return
-    assignment = agents.assignment_of(run.agent)
+    """Keep a command of an agent that has an assignment, from the one that asks for it."""
+    given = find_assignment(run.output) if asks_for_assignment(run.command) else None
+    if given:
+        agents.assign(run.agent, given)
+    assignment = given or agents.assignment_of(run.agent)
     if assignment is None:
         return
     if run.running:
@@ -36,13 +35,18 @@ def record_background_commands(
     open_loop: OpenLoop,
     clock: Clock,
 ) -> None:
-    """Keep the commands that an agent left in the background, now that it has stopped."""
+    """Keep the commands that an agent left in the background, now that it has stopped.
+
+    A hook can make a stopped agent go on, and the same stop can come twice. So a command without
+    an exit code is asked for again at the next stop.
+    """
     assignment = agents.assignment_of(agent)
     running = agents.running(agent)
     if assignment is None or not running:
         return
-    save(finish(running), assignment, open_loop, clock)
-    agents.forget_running(running)
+    ended = finish(running)
+    save(ended, assignment, open_loop, clock)
+    agents.forget_running([run for run in ended if run.exit is not None])
 
 
 def save(
@@ -52,15 +56,25 @@ def save(
     clock: Clock,
 ) -> None:
     loops = open_loop(assignment.loop)
+    # Before the lock of `extend`: a long output takes a second to clean.
+    outputs = [loops.stage_output(run.output) if run.output else None for run in runs]
 
     def change(loop: Loop) -> list[Event]:
-        events = loop.admit([draft(run, assignment) for run in runs], clock())
-        for event, run in zip(events, runs, strict=True):
-            if run.output:
-                loops.save_output(event.id, run.output)
+        new = [
+            (draft(run, assignment), output)
+            for run, output in zip(runs, outputs, strict=True)
+            if run.task is None or loop.is_news(run.agent, run.task, run.exit)
+        ]
+        events = loop.admit([draft for draft, _ in new], clock())
+        for event, (_, output) in zip(events, new, strict=True):
+            loops.keep_output(event.id, output)
         return events
 
-    loops.extend(change)
+    try:
+        loops.extend(change)
+    finally:
+        for output in filter(None, outputs):
+            loops.drop_output(output)
 
 
 def draft(run: CommandRun, assignment: Assignment) -> Draft:
@@ -70,7 +84,7 @@ def draft(run: CommandRun, assignment: Assignment) -> Draft:
         output_lines=len(run.output.splitlines()),
         exit=run.exit,
         seconds=run.seconds,
-        background=run.task is not None,
+        task=run.task,
     )
     return Draft(
         data, assignment.role, assignment.slice, run.agent, round=assignment.round

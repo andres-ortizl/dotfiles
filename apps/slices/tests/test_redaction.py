@@ -38,6 +38,20 @@ KEY_LINES = "MIIEow" + LETTERS + "\n" + LETTERS + "="
         ("token: abc123def456ghi", "abc123def456ghi"),
         ("mysql --password hunter22 db", "hunter22"),
         ("tool --api-key=hunter22", "hunter22"),
+        ("\x1b[32mgh" + "p_" + LETTERS + "\x1b[0m", "p_" + LETTERS),
+        ("\\u001b[32mgh" + "p_" + LETTERS, "p_" + LETTERS),
+        ('{"log": "line\\ngh' + "p_" + LETTERS + '"}', "p_" + LETTERS),
+        ('\x1b[34m"password"\x1b[0m: \x1b[32m"hunterhunter"\x1b[0m', "hunterhunter"),
+        ('curl -d "{\\"password\\":\\"hunterhunter\\"}"', "hunterhunter"),
+        ('DB_PASSWORD="correct horse battery"', "horse"),
+        ("DB_PASSWORD=hunter22&horse", "horse"),
+        ("DB_PASSWORD=ab$cdefghi123", "cdefghi"),
+        ("password=p@ssw0rd!hunter", "ssw0rd"),
+        ("password: hunter22", "hunter22"),
+        ("Authorization: token 0123456789abcdef", "0123456789abcdef"),
+        ("OPENAI_KEY=0123456789abcdef", "0123456789abcdef"),
+        ("GITHUB_PAT=0123456789abcdef", "0123456789abcdef"),
+        ("curl -sS -u admin:hunterhunter https://x.test", "hunterhunter"),
     ],
 )  # fmt: skip
 def test_a_secret_goes_away(text, secret):
@@ -54,6 +68,13 @@ def test_a_secret_goes_away(text, secret):
         "client = Client(api_key=settings.api_key, token=get_token())",
         "    password=password,",
         "TOKEN=$(pass show x)",
+        "max_tokens=128000 total_tokens=1234567 pad_token_id=128001",
+        "tokenizer=AutoTokenizer tokenized=somewhere",
+        "password=password",
+        "api_key=settings.api_key",
+        "it uses basic authentication and a bearer certificate",
+        "docker run -u 1000:1000 image; rsync -u host:folder/file .",
+        "CACHE_KEY=user-list PRIMARY_KEY=identifier",
         "EMPTY_SECRET=\n12-another-line-of-text",
         "used 12345 tokens: 300 in, 20 out",
         "26 passed, 2 failed in 3.31s",
@@ -75,10 +96,12 @@ def test_the_secrets_of_the_environment_are_known():
         "PRIVATE_KEY_FILE": "/home/dev/key",
         "MAX_OUTPUT_TOKENS": "64000000",
         "SHORT_SECRET": "yes",
+        "DB_PASSWORD": "postgres",
+        "OPENAI_KEY": "/slash+and+more=",
         "EDITOR": "some editor",
     }
     known = known_secrets(environment)
-    assert known == {"plain words here"}
+    assert known == {"plain words here", "/slash+and+more="}
     assert Redactor(known).text("say plain words here") == f"say {REDACTED}"
 
 
@@ -89,13 +112,26 @@ def test_a_loop_stores_no_secret(folder, now):
         Draft(NoticeRaised("DB_PASSWORD=hunterhunter", Scope.REPO), Actor.USER),
     ]
     events = record_events(drafts, folder, lambda: now)
-    folder.save_output("C1", "plain words here\n")
+    folder.keep_output("C1", folder.stage_output("plain words here\n"))
     files = [path.read_text() for path in folder.path.rglob("*") if path.is_file()]
     assert not any("plain words" in text or "hunter" in text for text in files)
     assert tuple(events) == folder.load().events
 
 
-PIECES = ["a-", "-", "token", "token=a", "PASS_", "eyJaaaaaaaaa.", "x://", "A "]
+PIECES = [
+    "a-",
+    "-",
+    "token",
+    "token=a",
+    "PASS_",
+    "eyJa-",
+    "_KEY=",
+    "curl ",
+    "\x1b[",
+    "eyJaaaaaaaaa.",
+    "x://",
+    "A ",
+]
 
 
 @pytest.mark.parametrize("piece", PIECES)

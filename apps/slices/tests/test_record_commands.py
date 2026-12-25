@@ -7,10 +7,13 @@ from atelier.harness import CommandRun
 
 from slices.domain.assignment import Assignment, assignment_line, find_assignment
 from slices.domain.errors import SlicesError
-from slices.domain.events import Actor, CommandFinished, NoteAdded
+from slices.domain.events import Actor, CommandFinished, Event
 from slices.domain.redaction import Redactor
 from slices.infrastructure.agent_folder import AgentFolder
+from slices.usecases.queries import search_commands
 from slices.usecases.record_commands import record_background_commands, record_command
+
+ASK = "slices assignment loop S1"
 
 
 class Hook:
@@ -38,11 +41,20 @@ class Hook:
         text = assignment_line(
             Assignment(str(self.folder.path), "S1-first", role, round)
         )
-        command = "slices assignment loop S1"
-        self.command(CommandRun(agent, command, "/r", 0, 0.1, f"{text}\n\n# Goal\n"))
+        self.command(CommandRun(agent, ASK, "/r", 0, 0.1, f"{text}\n\n# Goal\n"))
 
-    def events(self):
-        return self.folder.load().events
+    def events(self) -> list[Event]:
+        """The commands, without the ones that asked for an assignment."""
+        events = search_commands(self.folder.load())
+        return [event for event in events if command_of(event).command != ASK]
+
+    def output(self, event: Event) -> str:
+        return (self.folder.path / f"outputs/{event.id}.txt").read_text()
+
+
+def command_of(event: Event) -> CommandFinished:
+    assert isinstance(event.data, CommandFinished)
+    return event.data
 
 
 @pytest.fixture
@@ -68,18 +80,19 @@ def test_a_command_is_kept_with_its_agent_and_its_output(hook):
     hook.command(run(exit=1))
     (event,) = hook.events()
     assert event.data == CommandFinished("make test", "/repo", 2, 1, 1.5)
-    assert (event.id, event.by, event.slice) == ("C1", Actor.REVIEWER, "S1-first")
+    assert (event.id, event.by, event.slice) == ("C2", Actor.REVIEWER, "S1-first")
     assert (event.agent, event.round) == ("a1", 2)
-    assert (hook.folder.path / "outputs/C1.txt").read_text() == "one\ntwo\n"
+    assert hook.output(event) == "one\ntwo\n"
 
 
 def test_a_command_without_output_has_no_file(hook):
     hook.assign("a1")
+    left_by_a_crash = hook.folder.path / "outputs/C2.txt"
+    left_by_a_crash.write_text("of another command")
     hook.command(run(output=""))
     (event,) = hook.events()
-    assert isinstance(event.data, CommandFinished)
-    assert event.data.output_lines == 0
-    assert not (hook.folder.path / "outputs").exists()
+    assert command_of(event).output_lines == 0
+    assert not left_by_a_crash.exists()
 
 
 def test_each_agent_has_its_own_assignment_and_the_last_one_counts(hook):
@@ -100,7 +113,7 @@ def test_each_agent_has_its_own_assignment_and_the_last_one_counts(hook):
     "facts",
     [
         {"command": "cat notes.md"},
-        {"command": "slices assignment loop S1", "exit": 1},
+        {"command": "rg 'slices assignment' docs"},
         {"command": "slices assignment --help", "output": "Usage: slices assignment"},
     ],
 )
@@ -110,27 +123,78 @@ def test_only_an_assignment_that_was_given_counts(hook, facts):
     assert hook.agents.assignment_of("a1") is None
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        "slices assignment x S1 && make test",
+        "cd /repo && ~/.local/bin/slices assignment x S1; make test",
+        "export A=1\nslices assignment x S1 | head -40",
+    ],
+)
+def test_an_assignment_counts_whatever_comes_with_it(hook, command):
+    """The exit code is of the whole line, so a test that fails there says nothing about it."""
+    line = assignment_line(Assignment(str(hook.folder.path), "S1", Actor.CODER, 1))
+    hook.command(run(command=command, exit=2, output=f"{line}\nfailed"))
+    hook.command(run())
+    assert [command_of(e).command for e in hook.events()] == [command, "make test"]
+
+
 def test_background_commands_are_kept_when_their_agent_stops(hook):
     hook.assign("a1")
-    hook.command(
-        run(task="t1", running=True, exit=None, command="server --token abcdefgh")
-    )
+    secret = run(task="t1", running=True, exit=None, command="x --token abcdefgh")
+    hook.command(secret)
     hook.command(run(task="t2", running=True, exit=None))
-    assert hook.events() == ()
+    assert hook.events() == []
     assert "abcdefgh" not in str(hook.agents.running("a1"))
 
-    def finish(running):
-        return [replace(r, running=False, exit=4, output="x") for r in running]
-
-    hook.stop("a2", finish)
-    assert hook.events() == ()
-    hook.stop("a1", finish)
-    hook.stop("a1", finish)
-    data = [
-        event.data for event in hook.events() if isinstance(event.data, CommandFinished)
+    hook.stop("a2", ended_with(4))
+    assert hook.events() == []
+    hook.stop("a1", ended_with(4))
+    hook.stop("a1", ended_with(4))
+    events = hook.events()
+    assert [(command_of(e).exit, command_of(e).task) for e in events] == [
+        (4, "t1"),
+        (4, "t2"),
     ]
-    assert [(d.exit, d.background) for d in data] == [(4, True), (4, True)]
-    assert (hook.folder.path / "outputs/C2.txt").read_text() == "x"
+    assert [hook.output(event) for event in events] == ["x", "x"]
+
+
+def ended_with(code: int | None):
+    return lambda running: [
+        replace(run, running=False, exit=code, output="x") for run in running
+    ]
+
+
+def test_two_stops_at_once_keep_a_background_command_once(hook):
+    hook.assign("a1")
+    hook.command(run(task="t1", running=True, exit=None))
+
+    def finish(running):
+        hook.stop("a1", ended_with(4))
+        return ended_with(4)(running)
+
+    hook.stop("a1", finish)
+    assert len(hook.events()) == 1
+    assert len(hook.folder.load().events) == 2
+    assert len(list((hook.folder.path / "outputs").iterdir())) == 2
+
+
+def test_two_agents_can_use_the_same_name_for_a_task(hook):
+    for agent in ("a1", "a2"):
+        hook.assign(agent)
+        hook.command(run(agent, task="t1", running=True, exit=None))
+        hook.stop(agent, ended_with(0))
+    assert [event.agent for event in hook.events()] == ["a1", "a2"]
+
+
+def test_a_later_stop_gives_the_exit_code_that_was_missing(hook):
+    """Another hook can refuse the stop, and then the agent and its commands go on."""
+    hook.assign("a1")
+    hook.command(run(task="t1", running=True, exit=None))
+    for code in (None, None, 0):
+        hook.stop("a1", ended_with(code))
+    assert [command_of(event).exit for event in hook.events()] == [0]
+    assert len(hook.folder.load().events) == 3
 
 
 def test_background_commands_wait_when_the_loop_cannot_take_them(hook):
@@ -138,24 +202,24 @@ def test_background_commands_wait_when_the_loop_cannot_take_them(hook):
     hook.command(run(task="t1", running=True))
     hook.folder.log.write_text("damaged\n")
     with pytest.raises(SlicesError):
-        hook.stop("a1", lambda running: running)
+        hook.stop("a1", ended_with(0))
     assert len(hook.agents.running("a1")) == 1
+    assert len(list((hook.folder.path / "outputs").iterdir())) == 1
 
 
 def test_commands_and_the_rest_count_on_their_own(hook, note):
-    hook.assign("a1")
     note("one")
-    hook.command(run())
+    hook.assign("a1")
     hook.command(run())
     note("two")
-    ids = [event.id for event in hook.events()]
-    assert ids == ["L1", "C1", "C2", "L2"]
-    assert isinstance(hook.events()[-1].data, NoteAdded)
+    assert [e.id for e in hook.folder.load().events] == ["L1", "C1", "C2", "L2"]
 
 
-def test_an_agent_cannot_leave_its_folder(hook):
-    with pytest.raises(SlicesError, match="not a safe file name"):
-        hook.command(run("../a1"))
+def test_the_name_of_an_agent_cannot_leave_the_folder(hook, tmp_path):
+    for name in ("../a1", "..", "coder@team"):
+        hook.assign(name)
+        assert hook.agents.assignment_of(name) is not None
+    assert len(list((tmp_path / "agents").iterdir())) == 3
 
 
 def test_the_line_of_an_assignment_can_be_read_back():

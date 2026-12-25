@@ -50,7 +50,7 @@ def search_commands(
     slice_id = loop.plan.slice_id(slice_name) if slice_name else None
     return [
         event
-        for event in loop.events
+        for event in loop.commands()
         if isinstance(event.data, CommandFinished)
         and (slice_id is None or event.slice == slice_id)
         and (by is None or event.by == by)

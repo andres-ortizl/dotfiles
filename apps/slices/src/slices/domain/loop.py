@@ -5,6 +5,7 @@ from datetime import datetime
 from slices.domain.errors import SlicesError
 from slices.domain.events import (
     Actor,
+    CommandFinished,
     DecisionMade,
     Draft,
     Event,
@@ -60,6 +61,26 @@ class Loop:
             if event.id == event_id:
                 return event
         raise SlicesError(f"no event {event_id}")
+
+    def commands(self) -> list[Event]:
+        """The commands of the agents, with only the last word on each one in the background."""
+        last: dict[tuple[str | None, str], Event] = {}
+        for event in self.events:
+            if isinstance(event.data, CommandFinished):
+                last[event.agent, event.data.task or event.id] = event
+        return sorted(last.values(), key=lambda event: int(event.id[1:]))
+
+    def is_news(self, agent: str, task: str, exit: int | None) -> bool:
+        """False for a command in the background that is here already, unless we now learn its exit code."""
+        for event in self.commands():
+            data = event.data
+            if (
+                isinstance(data, CommandFinished)
+                and data.task == task
+                and event.agent == agent
+            ):
+                return data.exit is None and exit is not None
+        return True
 
     def closing_of(self, event: Event) -> Event | None:
         for other in self.events:

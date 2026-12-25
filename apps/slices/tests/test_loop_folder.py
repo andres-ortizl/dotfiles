@@ -44,14 +44,14 @@ STORED = [
     ),
     (NoteAdded("a", evidence="b"), {"text": "a", "evidence": "b"}),
     (
-        CommandFinished("a", "/b", 2, exit=1, seconds=0.5, background=True),
+        CommandFinished("a", "/b", 2, exit=1, seconds=0.5, task="t1"),
         {
             "command": "a",
             "cwd": "/b",
             "output_lines": 2,
             "exit": 1,
             "seconds": 0.5,
-            "background": True,
+            "task": "t1",
         },
     ),
 ]

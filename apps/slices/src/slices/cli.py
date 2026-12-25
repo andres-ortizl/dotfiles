@@ -164,7 +164,8 @@ def commands(
 ) -> None:
     """Print the shell commands that the agents ran, oldest first.
 
-    The output of C12 is in <loop>/outputs/C12.txt. A search that finds nothing also exits 1.
+    The output of C12 is in <loop>/outputs/C12.txt. --failed also gives a `grep` that found nothing,
+    because its exit code is 1.
     """
     folder = open_loop(loop)
     found = search_commands(

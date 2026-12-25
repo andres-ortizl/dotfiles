@@ -11,6 +11,9 @@ LINE = re.compile(
 )
 
 
+COMMAND = re.compile(r"(?:^|&&|\|\||;)\s*(?:\S*/)?slices assignment\s", re.MULTILINE)
+
+
 @dataclass(frozen=True)
 class Assignment:
     loop: str
@@ -24,6 +27,11 @@ def assignment_line(assignment: Assignment) -> str:
         f"Assignment: {assignment.slice}, {assignment.role}, "
         f"round {assignment.round}, loop {assignment.loop}"
     )
+
+
+def asks_for_assignment(command: str) -> bool:
+    """True when `slices assignment` is a command there, and not a text that somebody looks for."""
+    return bool(COMMAND.search(command))
 
 
 def find_assignment(text: str) -> Assignment | None:

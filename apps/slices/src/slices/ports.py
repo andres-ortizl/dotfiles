@@ -74,8 +74,16 @@ class LoopStore(Protocol):
         """
         ...
 
-    def save_output(self, event_id: str, output: str) -> None:
-        """Keep what a command printed, without the secrets; only `change` may call it."""
+    def stage_output(self, output: str) -> Path:
+        """Write what a command printed, without the secrets, before its event has an id."""
+        ...
+
+    def keep_output(self, event_id: str, staged: Path | None) -> None:
+        """Give an output to its event; only `change` may call it. None: it printed nothing."""
+        ...
+
+    def drop_output(self, staged: Path) -> None:
+        """Forget an output that no event took."""
         ...
 
 

@@ -110,6 +110,7 @@ class CommandFinished(EventData):
     """A shell command of an agent; `exit` is None when nobody knows how it ended.
 
     Its output is in the loop, under the id of the event, unless `output_lines` is 0.
+    `task` names a command in the background. A later event with the same task corrects it.
     """
 
     type = "command.finished"
@@ -119,7 +120,7 @@ class CommandFinished(EventData):
     output_lines: int
     exit: int | None = None
     seconds: float | None = None
-    background: bool = False
+    task: str | None = None
 
 
 BY_HAND: dict[str, type[EventData]] = {

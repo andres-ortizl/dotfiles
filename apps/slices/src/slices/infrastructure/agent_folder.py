@@ -1,17 +1,15 @@
 import json
 import os
-import re
 from collections.abc import Sequence
 from dataclasses import asdict, replace
 from pathlib import Path
+from urllib.parse import quote
 
 from atelier.harness import CommandRun
 
 from slices.domain.assignment import Assignment, assignment_line, find_assignment
 from slices.domain.errors import SlicesError
 from slices.domain.redaction import Redactor
-
-SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 
 def state_folder() -> Path:
@@ -55,10 +53,10 @@ class AgentFolder:
             self.running_file(run).unlink(missing_ok=True)
 
     def folder(self, agent: str) -> Path:
-        return self.root / safe(agent)
+        return self.root / file_name(agent)
 
     def running_file(self, run: CommandRun) -> Path:
-        return self.folder(run.agent) / f"{safe(run.task or '')}.running"
+        return self.folder(run.agent) / f"{file_name(run.task or '')}.running"
 
     def write(self, path: Path, text: str) -> None:
         """Whole or not at all: another hook can read the file at the same time."""
@@ -68,7 +66,6 @@ class AgentFolder:
         partial.replace(path)
 
 
-def safe(name: str) -> str:
-    if not SAFE_NAME.fullmatch(name):
-        raise SlicesError(f"'{name}' is not a safe file name")
-    return name
+def file_name(name: str) -> str:
+    """Any name of a harness as one file name that cannot leave its folder."""
+    return quote(name, safe="").replace(".", "%2E")

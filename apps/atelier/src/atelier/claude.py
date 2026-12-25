@@ -25,11 +25,12 @@ class Claude:
             or not payload.get("agent_id")
         ):
             return None
+        milliseconds = payload.get("duration_ms")
         run = CommandRun(
             agent=payload["agent_id"],
             command=clean(payload["tool_input"]["command"]),
             cwd=clean(payload["cwd"]),
-            seconds=payload["duration_ms"] / 1000,
+            seconds=milliseconds / 1000 if milliseconds is not None else None,
         )
         if event == "PostToolUse":
             return with_response(run, payload["tool_response"])
@@ -89,18 +90,25 @@ def with_error(run: CommandRun, error: str) -> CommandRun:
 
 
 def task_exits(transcript: Path) -> dict[str | None, int]:
+    """What the transcript says; without it the commands are still worth keeping."""
     exits: dict[str | None, int] = {}
-    with transcript.open(encoding="utf-8", errors="replace") as lines:
-        for line in lines:
-            if "<task-notification>" not in line:
-                continue
+    try:
+        lines = transcript.read_text(encoding="utf-8", errors="replace").split("\n")
+    except OSError:
+        return exits
+    for line in lines:
+        if "<task-notification>" not in line:
+            continue
+        try:
             attachment = json.loads(line).get("attachment") or {}
-            if attachment.get("commandMode") != "task-notification":
-                continue
-            text = attachment["prompt"]
-            task, code = TASK_ID.search(text), TASK_EXIT.search(text)
-            if task and code:
-                exits[task[1]] = int(code[1])
+        except json.JSONDecodeError:
+            continue
+        if attachment.get("commandMode") != "task-notification":
+            continue
+        text = attachment["prompt"]
+        task, code = TASK_ID.search(text), TASK_EXIT.search(text)
+        if task and code:
+            exits[task[1]] = int(code[1])
     return exits
 
 

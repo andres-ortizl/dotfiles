@@ -127,3 +127,23 @@ def test_a_very_long_output_keeps_its_end(tmp_path):
     assert text.startswith("[the first ")
     assert text.endswith("y")
     assert "first line" not in text
+
+
+@pytest.mark.parametrize("transcript", [None, "cut"])
+def test_background_commands_survive_a_bad_transcript(tmp_path, transcript):
+    path = tmp_path / "agent.jsonl"
+    if transcript:
+        whole = notification("t1", "failed with exit code 4")
+        cut = notification("t2", "failed with exit code 5")[:90]
+        path.write_text(f"{whole}\n{cut}")
+    running = [CommandRun("agent1", "x", "/", task=task) for task in ("t1", "t2")]
+    stop = PAYLOADS["agent_stop"] | {"agent_transcript_path": str(path)}
+    exits = [run.exit for run in claude.finish(stop, running)]
+    assert exits == ([4, None] if transcript else [None, None])
+
+
+def test_a_payload_without_a_duration_is_read():
+    payload = {k: v for k, v in PAYLOADS["success"].items() if k != "duration_ms"}
+    run = claude.read_command(payload)
+    assert run is not None
+    assert run.seconds is None

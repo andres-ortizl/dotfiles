@@ -49,9 +49,36 @@ def test_the_hook_records_and_stays_light(hook, folder):
     after = hook(bash("say plain words", "plain words"))
     assert (after.returncode, after.stdout) == (0, "")
     assert not {"typer", "rich"} & set(after.stderr.split())
-    (event,) = folder.load().events
+    event = folder.load().events[-1]
     assert event.data.command == "say [redacted]"
-    assert (folder.path / "outputs/C1.txt").read_text() == "[redacted]"
+    assert (folder.path / f"outputs/{event.id}.txt").read_text() == "[redacted]"
+
+
+def test_a_background_command_is_recorded_at_the_stop(hook, folder, tmp_path):
+    assignment = Assignment(str(folder.path), "S1-first", Actor.CODER, 1)
+    hook(bash("slices assignment x S1", assignment_line(assignment)))
+    output = tmp_path / "task.output"
+    output.write_text("said plain words")
+    started = bash("say plain words", "")
+    started["tool_response"] |= {
+        "backgroundTaskId": "t1",
+        "backgroundOutputPath": str(output),
+    }
+    hook(started)
+    state = [path for path in (tmp_path / "state").rglob("*") if path.is_file()]
+    assert len(state) == 2
+    assert not any("plain words" in path.read_text() for path in state)
+
+    notice = "<task-notification><task-id>t1</task-id><summary>exit code 4</summary>"
+    transcript = tmp_path / "agent.jsonl"
+    attachment = {"commandMode": "task-notification", "prompt": notice}
+    transcript.write_text(json.dumps({"attachment": attachment}))
+    stop = {"hook_event_name": "SubagentStop", "agent_id": "agent1"}
+    result = hook(stop | {"agent_transcript_path": str(transcript)})
+    assert (result.returncode, result.stdout) == (0, "")
+    event = folder.load().events[-1]
+    assert (event.data.command, event.data.exit) == ("say [redacted]", 4)
+    assert (folder.path / f"outputs/{event.id}.txt").read_text() == "said [redacted]"
 
 
 @pytest.mark.parametrize(

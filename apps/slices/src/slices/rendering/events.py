@@ -66,7 +66,8 @@ def describe(data: EventData) -> str:
         case CommandFinished():
             ended = "no exit code" if data.exit is None else f"exit {data.exit}"
             took = "" if data.seconds is None else f", {data.seconds:.1f} s"
-            place = ", in the background" if data.background else ""
-            lines = f", {data.output_lines} lines" if data.output_lines else ""
+            place = ", in the background" if data.task else ""
+            plural = "" if data.output_lines == 1 else "s"
+            lines = f", {data.output_lines} line{plural}" if data.output_lines else ""
             return f"{ended}{took}{place}{lines}: {data.command}"
     raise NotImplementedError(data.type)

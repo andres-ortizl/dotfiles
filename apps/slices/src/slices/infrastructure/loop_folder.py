@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 from io import FileIO
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 from slices.domain.errors import SlicesError
 from slices.domain.events import Event
@@ -25,6 +26,7 @@ class LoopFolder:
         self.path = path.resolve()
         self.redactor = redactor
         self.log = self.path / "events.jsonl"
+        self.outputs = self.path / "outputs"
         self.source = f"/{self.path.parents[1].name}/loops/{self.path.name}"
 
     def load(self) -> Loop:
@@ -51,10 +53,28 @@ class LoopFolder:
                 raise
         return events
 
-    def save_output(self, event_id: str, output: str) -> None:
-        path = self.path / "outputs" / f"{event_id}.txt"
-        path.parent.mkdir(exist_ok=True)
-        path.write_text(self.redactor.text(output), encoding="utf-8")
+    def stage_output(self, output: str) -> Path:
+        clean = self.redactor.text(output)
+        try:
+            self.outputs.mkdir(exist_ok=True)
+            with NamedTemporaryFile(
+                "w", dir=self.outputs, prefix=".", delete=False, encoding="utf-8"
+            ) as file:
+                file.write(clean)
+        except OSError as error:
+            raise SlicesError(f"cannot use {self.outputs}: {error.strerror}") from None
+        return Path(file.name)
+
+    def keep_output(self, event_id: str, staged: Path | None) -> None:
+        """A run that died here can have left a file with this id."""
+        path = self.outputs / f"{event_id}.txt"
+        if staged:
+            staged.replace(path)
+        else:
+            path.unlink(missing_ok=True)
+
+    def drop_output(self, staged: Path) -> None:
+        staged.unlink(missing_ok=True)
 
     @contextmanager
     def locked(self, mode: str, lock: int) -> Generator[FileIO]:
