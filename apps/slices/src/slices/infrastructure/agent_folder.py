@@ -33,20 +33,21 @@ class AgentFolder:
     def assignment_of(self, agent: str) -> Assignment | None:
         path = self.folder(agent) / "assignment"
         try:
-            text = path.read_text(encoding="utf-8")
+            return parse(path, path.read_text(encoding="utf-8"))
         except FileNotFoundError:
             return None
-        if assignment := find_assignment(text):
-            return assignment
-        raise SlicesError(f"{path} is damaged")
 
-    def keep_running(self, run: CommandRun) -> None:
+    def keep_running(self, run: CommandRun, assignment: Assignment) -> None:
         clean = replace(run, command=self.redactor.text(run.command))
-        self.write(self.running_file(run), json.dumps(asdict(clean)))
+        lines = f"{assignment_line(assignment)}\n{json.dumps(asdict(clean))}"
+        self.write(self.running_file(run), lines)
 
-    def running(self, agent: str) -> list[CommandRun]:
-        files = sorted(self.folder(agent).glob("*.running"))
-        return [CommandRun(**json.loads(file.read_bytes())) for file in files]
+    def running(self, agent: str) -> list[tuple[CommandRun, Assignment]]:
+        found = []
+        for path in sorted(self.folder(agent).glob("*.running")):
+            first, _, rest = path.read_text(encoding="utf-8").partition("\n")
+            found.append((CommandRun(**json.loads(rest)), parse(path, first)))
+        return found
 
     def forget_running(self, runs: Sequence[CommandRun]) -> None:
         for run in runs:
@@ -64,6 +65,12 @@ class AgentFolder:
         partial = path.with_name(f"{path.name}.{os.getpid()}")
         partial.write_text(text, encoding="utf-8")
         partial.replace(path)
+
+
+def parse(path: Path, line: str) -> Assignment:
+    if assignment := find_assignment(line):
+        return assignment
+    raise SlicesError(f"{path} is damaged")
 
 
 def file_name(name: str) -> str:

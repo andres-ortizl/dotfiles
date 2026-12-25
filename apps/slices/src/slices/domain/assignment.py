@@ -11,7 +11,10 @@ LINE = re.compile(
 )
 
 
-COMMAND = re.compile(r"(?:^|&&|\|\||;)\s*(?:\S*/)?slices assignment\s", re.MULTILINE)
+# Any words may come before it, such as `uv run`, but not a quote: that is a text to look for.
+COMMAND = re.compile(
+    r"(?:^|[;&|(])[^'\"\n;&|(]*?\bslices[ \t]+assignment\s", re.MULTILINE
+)
 
 
 @dataclass(frozen=True)

@@ -3,13 +3,21 @@
 import json
 import subprocess
 import sys
+from pathlib import Path
 
+import atelier
 import pytest
 
+import slices
 from slices.domain.assignment import Assignment, assignment_line
 from slices.domain.events import Actor
 
 CALL = "import sys; from slices.hook import main; main(); print(*sys.modules, file=sys.stderr)"
+
+
+def source(package) -> Path:
+    """The code under test, also when it is not the installed one."""
+    return Path(package.__file__).parents[1]
 
 
 @pytest.fixture
@@ -21,7 +29,11 @@ def hook(tmp_path):
             check=False,
             capture_output=True,
             text=True,
-            env={"XDG_STATE_HOME": str(tmp_path / "state"), "MY_TOKEN": "plain words"},
+            env={
+                "PYTHONPATH": f"{source(slices)}:{source(atelier)}",
+                "XDG_STATE_HOME": str(tmp_path / "state"),
+                "MY_TOKEN": "plain words",
+            },
         )
 
     return call

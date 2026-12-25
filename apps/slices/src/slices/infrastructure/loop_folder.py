@@ -4,7 +4,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 from io import FileIO
 from pathlib import Path
-from tempfile import NamedTemporaryFile
+from uuid import uuid4
 
 from slices.domain.errors import SlicesError
 from slices.domain.events import Event
@@ -55,15 +55,14 @@ class LoopFolder:
 
     def stage_output(self, output: str) -> Path:
         clean = self.redactor.text(output)
+        staged = self.outputs / f".{uuid4()}"
         try:
             self.outputs.mkdir(exist_ok=True)
-            with NamedTemporaryFile(
-                "w", dir=self.outputs, prefix=".", delete=False, encoding="utf-8"
-            ) as file:
-                file.write(clean)
+            staged.write_text(clean, encoding="utf-8")
         except OSError as error:
+            staged.unlink(missing_ok=True)
             raise SlicesError(f"cannot use {self.outputs}: {error.strerror}") from None
-        return Path(file.name)
+        return staged
 
     def keep_output(self, event_id: str, staged: Path | None) -> None:
         """A run that died here can have left a file with this id."""

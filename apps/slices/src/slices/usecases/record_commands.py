@@ -1,5 +1,6 @@
 from collections.abc import Callable, Sequence
 from datetime import datetime
+from pathlib import Path
 
 from atelier.harness import CommandRun
 
@@ -23,7 +24,7 @@ def record_command(
     if assignment is None:
         return
     if run.running:
-        agents.keep_running(run)
+        agents.keep_running(run, assignment)
     else:
         save([run], assignment, open_loop, clock)
 
@@ -38,15 +39,14 @@ def record_background_commands(
     """Keep the commands that an agent left in the background, now that it has stopped.
 
     A hook can make a stopped agent go on, and the same stop can come twice. So a command without
-    an exit code is asked for again at the next stop.
+    an exit code is asked for again at the next stop. Each one belongs to the assignment that the
+    agent had when it started.
     """
-    assignment = agents.assignment_of(agent)
     running = agents.running(agent)
-    if assignment is None or not running:
-        return
-    ended = finish(running)
-    save(ended, assignment, open_loop, clock)
-    agents.forget_running([run for run in ended if run.exit is not None])
+    for assignment in {given: None for _, given in running}:
+        ended = finish([run for run, given in running if given == assignment])
+        save(ended, assignment, open_loop, clock)
+        agents.forget_running([run for run in ended if run.exit is not None])
 
 
 def save(
@@ -57,7 +57,7 @@ def save(
 ) -> None:
     loops = open_loop(assignment.loop)
     # Before the lock of `extend`: a long output takes a second to clean.
-    outputs = [loops.stage_output(run.output) if run.output else None for run in runs]
+    outputs: list[Path | None] = []
 
     def change(loop: Loop) -> list[Event]:
         new = [
@@ -71,6 +71,8 @@ def save(
         return events
 
     try:
+        for run in runs:
+            outputs.append(loops.stage_output(run.output) if run.output else None)
         loops.extend(change)
     finally:
         for output in filter(None, outputs):

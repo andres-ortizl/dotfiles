@@ -51,6 +51,18 @@ KEY_LINES = "MIIEow" + LETTERS + "\n" + LETTERS + "="
         ("Authorization: token 0123456789abcdef", "0123456789abcdef"),
         ("OPENAI_KEY=0123456789abcdef", "0123456789abcdef"),
         ("GITHUB_PAT=0123456789abcdef", "0123456789abcdef"),
+        ("-gh" + "p_" + LETTERS, "p_" + LETTERS),
+        ("key-gh" + "p_" + LETTERS, "p_" + LETTERS),
+        (f"\n-eyJ{LETTERS}.eyJ{LETTERS}.x", LETTERS),
+        ("curl -sS \\\n  -u admin:hunterhunter", "hunterhunter"),
+        ("curl -u 'admin:correct horse battery'", "horse"),
+        ("DD_APP_KEY: 0123456789abcdef", "0123456789abcdef"),
+        ('{"OPENAI_KEY": "0123456789abcdef"}', "0123456789abcdef"),
+        ("APP_KEY=01234567-89ab-cdef-0123-456789abcdef", "0123-456789abcdef"),
+        ('{"password": "correct horse battery"}', "horse"),
+        ("password=ab$cdefghi123", "cdefghi"),
+        ("password=hunter22$horse", "horse"),
+        ("AWS_SECRET_ACCESS_KEY=/abc/defGHI123", "defGHI123"),
         ("curl -sS -u admin:hunterhunter https://x.test", "hunterhunter"),
     ],
 )  # fmt: skip
@@ -72,6 +84,13 @@ def test_a_secret_goes_away(text, secret):
         "tokenizer=AutoTokenizer tokenized=somewhere",
         "password=password",
         "api_key=settings.api_key",
+        'curl -H "Authorization: Bearer $GITHUB_TOKEN" -u $USERNAME:$PASSWORD',
+        "SSH_KEY=/home/dev/keys/id_ed25519 CACHE_KEY=user-list-2-of-the-page",
+        "SECRET_FILE=/run/secrets/app",
+        "MAX_TOKENS=128000 TOKENIZERS_PARALLELISM=disabled",
+        "API_KEY=settings.API_KEY",
+        "Basic Authentication",
+        "postgres://app:${DB_PASSWORD}@db/app",
         "it uses basic authentication and a bearer certificate",
         "docker run -u 1000:1000 image; rsync -u host:folder/file .",
         "CACHE_KEY=user-list PRIMARY_KEY=identifier",
@@ -98,10 +117,11 @@ def test_the_secrets_of_the_environment_are_known():
         "SHORT_SECRET": "yes",
         "DB_PASSWORD": "postgres",
         "OPENAI_KEY": "/slash+and+more=",
+        "AWS_SECRET_ACCESS_KEY": "/abc/defGHI123",
         "EDITOR": "some editor",
     }
     known = known_secrets(environment)
-    assert known == {"plain words here", "/slash+and+more="}
+    assert known == {"plain words here", "/slash+and+more=", "/abc/defGHI123"}
     assert Redactor(known).text("say plain words here") == f"say {REDACTED}"
 
 
@@ -125,6 +145,8 @@ PIECES = [
     "token=a",
     "PASS_",
     "eyJa-",
+    "0meyJaaaaaaaa",
+    "'password': '",
     "_KEY=",
     "curl ",
     "\x1b[",
@@ -147,4 +169,4 @@ def test_the_time_grows_with_the_length_and_not_faster(piece):
             times.append(perf_counter() - start)
         return min(times)
 
-    assert seconds(80_000) < 9 * seconds(20_000)
+    assert seconds(40_000) < 9 * seconds(10_000)

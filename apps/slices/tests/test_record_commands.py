@@ -129,6 +129,10 @@ def test_only_an_assignment_that_was_given_counts(hook, facts):
         "slices assignment x S1 && make test",
         "cd /repo && ~/.local/bin/slices assignment x S1; make test",
         "export A=1\nslices assignment x S1 | head -40",
+        "uv run slices  assignment x S1",
+        "FOO=1 slices assignment x S1",
+        'text=$(slices assignment x S1); echo "$text"',
+        "if true; then slices assignment x S1; fi",
     ],
 )
 def test_an_assignment_counts_whatever_comes_with_it(hook, command):
@@ -185,6 +189,18 @@ def test_two_agents_can_use_the_same_name_for_a_task(hook):
         hook.command(run(agent, task="t1", running=True, exit=None))
         hook.stop(agent, ended_with(0))
     assert [event.agent for event in hook.events()] == ["a1", "a2"]
+
+
+def test_a_background_command_belongs_to_the_work_that_started_it(hook):
+    hook.assign("a1", round=1)
+    hook.command(run(task="t1", running=True, exit=None))
+    hook.assign("a1", round=2)
+    hook.command(run(task="t2", running=True, exit=None))
+    hook.stop("a1", ended_with(0))
+    assert [(command_of(e).task, e.round) for e in hook.events()] == [
+        ("t1", 1),
+        ("t2", 2),
+    ]
 
 
 def test_a_later_stop_gives_the_exit_code_that_was_missing(hook):
