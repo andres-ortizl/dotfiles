@@ -22,6 +22,9 @@ class PullRequestRef:
     def url(self) -> str:
         return f"https://github.com/{self.repo}/pull/{self.number}"
 
+    def __str__(self) -> str:
+        return f"{self.repo}#{self.number}"
+
 
 def parse_reference(text: str) -> PullRequestRef:
     if short := PR_SHORT.match(text):

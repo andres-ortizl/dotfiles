@@ -101,7 +101,9 @@ def test_a_closing_that_makes_no_sense_is_refused(closing, message):
         admit(loop, closing, slice_name=None)
 
 
-def test_the_user_can_veto_a_decision():
+def test_only_the_user_vetoes_a_decision():
+    with pytest.raises(SlicesError, match="only the user vetoes"):
+        admit(loop_with(DECISION), ItemClosed("L1", Result.VETOED))
     assert admit(loop_with(DECISION), ItemClosed("L1", Result.VETOED), by=Actor.USER)
 
 

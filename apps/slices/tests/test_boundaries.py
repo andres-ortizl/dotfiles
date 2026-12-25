@@ -38,6 +38,7 @@ ALLOWED = {
         "time",
         "slices.domain",
         "slices.ports",
+        "slices.usecases",
     },
     "rendering": {
         "collections.abc",

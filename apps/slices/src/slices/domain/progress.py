@@ -19,6 +19,7 @@ from slices.domain.events import (
     SliceStopped,
 )
 from slices.domain.plan import Check, Slice
+from slices.domain.pull_request import PullRequestRef, parse_reference
 from slices.domain.report import Verdict
 
 MAX_ROUNDS = 3
@@ -89,20 +90,39 @@ class Progress:
         return None
 
     @property
-    def pull_requests(self) -> list[str]:
+    def pull_requests(self) -> list[PullRequestRef]:
         opened = [e.data.pr for e in self.events if isinstance(e.data, PrOpened)]
-        return list(dict.fromkeys(opened))
+        return list(dict.fromkeys(map(parse_reference, opened)))
 
     @property
     def open_assignment(self) -> Event | None:
-        """The last assignment, until its agent hands in the work."""
+        """The last assignment, until its agent hands in the work or the slice ends."""
         for event in reversed(self.events):
             match event.data:
                 case ReportSubmitted() | ReviewFinished() | SliceStopped():
                     return None
+                case PrMerged() | SliceFinished():
+                    return None
                 case AssignmentIssued():
                     return event
         return None
+
+    @property
+    def stop(self) -> SliceStopped | None:
+        """Why the work of this round stopped before, if it did."""
+        for event in reversed(self.events):
+            match event.data:
+                case SliceStopped() as stopped:
+                    return stopped
+                case ReportSubmitted():
+                    return None
+        return None
+
+    @property
+    def coder_reports(self) -> list[str]:
+        """The files of every report that a coder handed in and nobody refused."""
+        shapes = ReportSubmitted | SliceStopped
+        return [e.data.report for e in self.events if isinstance(e.data, shapes)]
 
     @property
     def round(self) -> int:
@@ -147,9 +167,10 @@ class Progress:
 
     @property
     def questions(self) -> list[Check]:
-        """What only the user can judge, until they decide something after the last review."""
+        """What only the user can judge, until they decide something, or end the slice, after the last review."""
         for event in reversed(self.events):
-            if isinstance(event.data, DecisionMade) and event.by is Actor.USER:
+            answer = isinstance(event.data, DecisionMade | SliceFinished)
+            if answer and event.by is Actor.USER:
                 return []
             if isinstance(event.data, ReviewFinished):
                 break
@@ -157,11 +178,11 @@ class Progress:
 
     def passed_at(self, head: str) -> set[str]:
         """The checks of a refused report that need not run again at this commit."""
-        passed: set[str] = set()
-        for event in self.events:
-            match event.data:
-                case RehearsalFinished():
-                    passed = set()
-                case ReportRejected() as rejected if rejected.head == head:
-                    passed |= set(rejected.passed)
-        return passed
+        found = (head, self.slice.fingerprint)
+        return {
+            check
+            for event in self.events
+            if isinstance(event.data, ReportRejected)
+            and (event.data.head, event.data.checks) == found
+            for check in event.data.passed
+        }

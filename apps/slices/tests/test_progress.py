@@ -1,5 +1,6 @@
 """The rules of a loop: what may follow what."""
 
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
@@ -28,7 +29,7 @@ from slices.domain.events import (
     SliceStopped,
 )
 from slices.domain.loop import Loop
-from slices.domain.plan import parse_plan
+from slices.domain.plan import Plan, parse_plan
 
 NOW = datetime(2026, 12, 25, 10, tzinfo=UTC)
 PLAN = parse_plan("""\
@@ -47,17 +48,24 @@ PLAN = parse_plan("""\
 - **Acceptance:**
   - AC1: `true` -> pass
 """)
+JUDGED = parse_plan("""\
+### S1-first: One
+- **Goal:** One
+- **Acceptance:**
+  - AC1: `true` -> pass
+  - AC2: does it look right -> pending user
+""")
 ANSWER = DecisionMade("go on")
 
 
 class Story:
     """A loop told step by step; each step is refused when it breaks a rule."""
 
-    def __init__(self, *, started: bool = True) -> None:
-        self.loop = Loop(PLAN)
+    def __init__(self, *, started: bool = True, plan: Plan = PLAN) -> None:
+        self.loop = Loop(plan)
         if started:
             self.add(LoopStarted("yes"), by=Actor.USER, slice=None)
-            for slice in PLAN.slices.values():
+            for slice in plan.slices.values():
                 self.add(RehearsalFinished(slice.fingerprint, {}), slice=slice.id)
 
     def add(self, data: EventData, by=Actor.MAIN, slice="S1", round=None) -> None:
@@ -68,7 +76,8 @@ class Story:
         self.add(AssignmentIssued(tree, "base"), Actor.CODER, slice, round)
 
     def report(self, round=1, slice="S1", head="h") -> None:
-        data = ReportSubmitted(head, "done", "r.json")
+        checks = self.loop.progress(slice).slice.fingerprint
+        data = ReportSubmitted(head, checks, "done", "r.json")
         self.add(data, Actor.CODER, slice, round)
 
     def review(self, round=1, slice="S1", head="h", tree="/w") -> None:
@@ -102,7 +111,7 @@ def test_the_state_follows_the_events(story):
     seen = [story.state()]
     story.code()
     seen.append(story.state())
-    story.add(ReportRejected("h", ("AC1",)), Actor.CODER, round=1)
+    story.add(ReportRejected("h", "c", ("AC1",)), Actor.CODER, round=1)
     seen.append(story.state())
     story.report()
     seen.append(story.state())
@@ -197,7 +206,7 @@ def test_a_pass_gives_new_rounds_for_the_comments_of_the_pr(story):
 
 def test_a_stop_waits_for_the_answer_of_the_user(story):
     story.code()
-    story.add(SliceStopped("a dependency", "needed"), Actor.CODER, round=1)
+    story.add(SliceStopped("a dependency", "needed", "r.json"), Actor.CODER, round=1)
     assert story.state() == "stopped"
     story.add(DecisionMade("x", "y", "z", "w"))
     with refused("stopped for the user"):
@@ -271,15 +280,90 @@ def test_the_loop_ends_when_nothing_is_open(story):
     story.add(CommandFinished("ls", "/", 0, 0), Actor.CODER)
 
 
-def test_checks_that_passed_count_only_for_their_commit_and_until_a_new_rehearsal(
-    story,
-):
+def test_checks_that_passed_count_only_for_their_commit_and_their_commands(story):
     story.code()
-    story.add(ReportRejected("h", ("AC2",), ("AC1",)), Actor.CODER, round=1)
+    for checks, passed in ((PLAN.slice("S1").fingerprint, "AC1"), ("old", "AC3")):
+        data = ReportRejected("h", checks, ("AC2",), (passed,))
+        story.add(data, Actor.CODER, round=1)
     assert story.loop.progress("S1").passed_at("h") == {"AC1"}
     assert story.loop.progress("S1").passed_at("other") == set()
-    story.add(RehearsalFinished("new", {}))
-    assert story.loop.progress("S1").passed_at("h") == set()
+
+
+def test_a_report_is_about_the_checks_of_the_plan_as_it_is_now(story):
+    story.code()
+    old = ReportSubmitted("h", "old", "done", "r.json")
+    with refused("the checks of S1-first changed while they ran"):
+        story.add(old, Actor.CODER, round=1)
+    story.add(RehearsalFinished("other", {}))
+    with refused("not rehearsed as they are now"):
+        story.report()
+
+
+def test_nobody_brings_back_a_slice_that_has_ended(story):
+    story.code()
+    story.add(SliceFinished("not needed"), Actor.USER)
+    with refused("no open assignment"):
+        story.report()
+    assert story.state() == "done"
+
+
+def test_a_slice_does_not_end_before_the_loop_starts():
+    with refused("has not approved the plan"):
+        Story(started=False).add(SliceFinished("no"), Actor.USER)
+
+
+def test_what_the_user_must_judge_has_an_answer_before_the_end():
+    story = Story(plan=JUDGED)
+    story.whole_round()
+    with refused("the user has not judged AC2 of S1-first"):
+        story.add(SliceFinished("done"))
+    story.add(PrOpened("o/r#1"))
+    story.add(PrMerged("https://github.com/o/r/pull/1", "m"))
+    with refused("the user has not judged AC2 of S1-first"):
+        story.add(LoopFinished("none"), slice=None)
+    story.add(DecisionMade("it is fine"), Actor.USER)
+    story.add(LoopFinished("none"), slice=None)
+
+
+def test_one_pr_with_two_names_is_one(story):
+    story.whole_round()
+    story.add(PrOpened("o/r#1"))
+    story.add(PrOpened("https://github.com/o/r/pull/1"))
+    assert [str(pr) for pr in story.loop.progress("S1").pull_requests] == ["o/r#1"]
+
+
+def test_a_notice_of_a_slice_with_an_old_name_can_be_closed(story):
+    story.add(FollowupOpened("a", "b"))
+    followup = story.loop.events[-1]
+    story.loop = Loop(
+        JUDGED, (*story.loop.events, replace(followup, id="L99", slice="S9-old"))
+    )
+    story.add(ItemClosed("L99", Result.FIXED), slice=None)
+
+
+def test_only_the_user_closes_their_decision(story):
+    story.add(ANSWER, Actor.USER)
+    choice = story.loop.events[-1].id
+    with refused("a decision of the user, and only they close it"):
+        story.add(ItemClosed(choice, Result.DROPPED, why="no"), slice=None)
+    story.add(ItemClosed(choice, Result.DROPPED, why="no"), Actor.USER, slice=None)
+
+
+def test_the_choices_of_the_user_are_the_ones_that_still_count(story):
+    def choices() -> list[tuple[str, str | None]]:
+        found = story.loop.user_choices("S1-first")
+        return [(mine.chosen, other and other.chosen) for mine, other in found]
+
+    story.add(DecisionMade("blue"), Actor.USER)
+    blue = story.loop.events[-1].id
+    story.add(DecisionMade("red", "blue", "why", "back", revises=blue))
+    red = story.loop.events[-1].id
+    before = story.loop
+    story.add(ItemClosed(red, Result.VETOED), Actor.USER, slice=None)
+    assert choices() == [("blue", None)]
+    story.loop = before
+    story.add(DecisionMade("fine", revises=red), Actor.USER)
+    assert choices() == [("fine", "red")]
 
 
 def test_a_fact_about_a_slice_names_it(story):

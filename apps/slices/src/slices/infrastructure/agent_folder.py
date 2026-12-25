@@ -41,6 +41,10 @@ class AgentFolder:
         except FileNotFoundError:
             return None
 
+    def release(self, agent: str) -> None:
+        """The folder stays: it says that the agent had an assignment."""
+        (self.folder(agent) / "assignment").unlink(missing_ok=True)
+
     def keep_running(self, run: CommandRun, assignment: Assignment) -> None:
         clean = replace(run, command=self.redactor.text(run.command))
         lines = f"{assignment_line(assignment)}\n{json.dumps(asdict(clean))}"

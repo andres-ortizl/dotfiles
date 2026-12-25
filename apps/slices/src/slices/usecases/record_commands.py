@@ -4,7 +4,12 @@ from pathlib import Path
 
 from atelier.harness import CommandRun
 
-from slices.domain.assignment import Assignment, asks_for_assignment, find_assignment
+from slices.domain.assignment import (
+    Assignment,
+    asks_for_assignment,
+    find_assignment,
+    hands_in,
+)
 from slices.domain.errors import SlicesError
 from slices.domain.events import CommandFinished, Draft, Event
 from slices.domain.loop import Loop
@@ -28,6 +33,7 @@ def record_command(
         agents.keep_running(run, assignment)
     else:
         save([run], assignment, open_loop, clock)
+        release_when_done([run], agents)
 
 
 def record_background_commands(
@@ -53,8 +59,16 @@ def record_background_commands(
             failures.append(error)
             continue
         agents.forget_running([run for run in ended if run.exit is not None])
+        release_when_done(ended, agents)
     if failures:
         raise failures[0]
+
+
+def release_when_done(runs: Sequence[CommandRun], agents: AgentStore) -> None:
+    """An agent can live longer than its assignment: the main one goes on with other things."""
+    for run in runs:
+        if run.exit == 0 and hands_in(run.command):
+            agents.release(run.agent)
 
 
 def save(

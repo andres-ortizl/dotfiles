@@ -1,17 +1,33 @@
 """One slice from the plan to its pass, with the real commands, git and shell."""
 
 import json
+import os
 import re
+import shutil
+import time
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
 from project import commit, git, write
 
+from slices.domain.errors import SlicesError
+from slices.domain.events import (
+    Actor,
+    AssignmentIssued,
+    Draft,
+    LoopStarted,
+    RehearsalFinished,
+)
+from slices.domain.redaction import Redactor
 from slices.domain.report import CoderReport, ReviewerReport
 from slices.infrastructure.git import GitRepository
+from slices.infrastructure.loop_folder import LoopFolder
 from slices.infrastructure.report_format import parse_report
 from slices.infrastructure.shell import Bash
+from slices.usecases.assign import assign
+from slices.usecases.record_events import record_events
 
 PLAN = """\
 **Locked decisions:** plain text
@@ -24,6 +40,16 @@ PLAN = """\
   - AC1: `cat hello.txt | tail -1` -> pass: it is there
   - AC2: `grep -r goodbye hello.txt` -> no output
   - AC3: does it read well -> pending user
+"""
+TWO = """\
+### S1-a: A
+- **Goal:** a
+- **Acceptance:**
+  - AC1: `true` -> pass
+### S2-b: B
+- **Goal:** b
+- **Acceptance:**
+  - AC1: `true` -> pass
 """
 
 
@@ -113,11 +139,85 @@ def test_git_answers_about_a_worktree(repo):
 
 
 def test_the_shell_tells_how_a_command_ended(tmp_path):
-    outcome = Bash().run("echo out; echo err >&2; exit 3", tmp_path)
+    outcome = Bash(Redactor()).run("echo out; echo err >&2; exit 3", tmp_path)
     assert (outcome.exit, outcome.output) == (3, "out\nerr\n")
-    assert Bash().run("false | cat", tmp_path).exit == 1
+    assert Bash(Redactor()).run("false | cat", tmp_path).exit == 1
 
 
 def test_a_command_that_takes_too_long_is_stopped_with_its_children(tmp_path):
-    outcome = Bash(0.2).run("echo first; sleep 30 & sleep 30", tmp_path)
+    outcome = Bash(Redactor(), 0.2).run("echo first; sleep 30 & sleep 30", tmp_path)
     assert (outcome.exit, outcome.output) == (None, "first\n") and outcome.seconds < 5
+
+
+def test_a_check_leaves_nothing_behind(tmp_path):
+    Bash(Redactor()).run("sleep 30 >/dev/null 2>&1 & echo $! >| pid", tmp_path)
+    pid = int((tmp_path / "pid").read_text())
+    for _ in range(100):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return
+        time.sleep(0.01)
+    pytest.fail("the child still runs")
+
+
+def test_the_output_of_a_check_has_no_secrets(tmp_path):
+    secret = "ghp_" + "a1" * 15
+    assert secret not in Bash(Redactor()).run(f"echo {secret}", tmp_path).output
+
+
+def new_loop(tmp_path: Path) -> LoopFolder:
+    path = tmp_path / "artifacts/loops/epic"
+    write(path / "plan.md", TWO)
+    loops = LoopFolder(path, Redactor())
+    drafts = [Draft(LoopStarted("yes"), Actor.USER)]
+    drafts += [
+        Draft(RehearsalFinished(slice.fingerprint, {}), Actor.MAIN, slice.id)
+        for slice in loops.load().plan.slices.values()
+    ]
+    record_events(drafts, loops, lambda: datetime.now(UTC))
+    return loops
+
+
+def ask(slice: str, folder: Path, loops: LoopFolder, **options) -> AssignmentIssued:
+    work = assign(
+        slice,
+        Actor.CODER,
+        folder,
+        loops=loops,
+        repository=GitRepository(),
+        clock=lambda: datetime.now(UTC),
+        **options,
+    )
+    return work.issued
+
+
+def test_another_base_starts_a_branch_in_a_linked_worktree(repo, tmp_path):
+    tree, loops = repo.parent / "tree", new_loop(tmp_path)
+    write(repo / "README", "more\n")
+    head = commit(repo, "second")
+    issued = ask("S1", tree, loops, base=head)
+    assert issued == AssignmentIssued(str(tree.resolve()), head, "slices/epic-S1-a")
+    assert git(tree, "rev-parse", "HEAD") == head
+    assert git(tree, "branch", "--show-current") == issued.branch
+
+
+def test_a_branch_that_is_there_already_does_not_move(repo, tmp_path):
+    git(repo, "branch", "slices/epic-S1-a")
+    write(repo / "README", "more\n")
+    base = commit(repo, "second")
+    with pytest.raises(SlicesError, match="already exists"):
+        ask("S1", repo.parent / "tree", new_loop(tmp_path), base=base)
+
+
+@pytest.mark.skipif(not shutil.which("wt"), reason="needs wt")
+def test_from_the_main_checkout_a_slice_gets_its_worktree_and_gets_it_back(
+    repo, tmp_path
+):
+    loops = new_loop(tmp_path)
+    first = ask("S1", repo, loops)
+    assert first.branch == "slices/epic-S1-a" and Path(first.worktree) != repo
+    assert git(Path(first.worktree), "branch", "--show-current") == first.branch
+    git(repo, "worktree", "remove", first.worktree)
+    assert ask("S1", repo, loops) == first
+    assert Path(first.worktree).is_dir()

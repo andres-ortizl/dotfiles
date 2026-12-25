@@ -77,6 +77,8 @@ def test_the_fingerprint_changes_with_a_command_and_not_with_the_goal():
         ("bun test", True),
         ("bun test src/a.test.ts", False),
         ("rg pytest docs", False),
+        ("pytest -k 'a or b;c' tests/test_a.py", False),
+        ("ls && pytest 2>&1 | tail -3", True),
     ],
 )
 def test_a_check_names_its_test_files(command, refused):
@@ -95,6 +97,12 @@ def test_a_whole_suite_needs_a_reason():
         ("rg old docs/adr/one.md", True),
         ("git grep old -- src", False),
         ("git grep old -- . ':!docs/adr'", False),
+        ('rg "old|new" src', False),
+        ("git grep -E 'old|new' -- . ':!docs/adr'", False),
+        ("cat README | grep old", False),
+        ("cat README | grep old docs/adr/one.md", True),
+        ("ls; rg old 2>/dev/null", True),
+        ("rg old src 2>&1", False),
     ],
 )
 def test_a_search_leaves_out_the_files_that_keep_old_text(command, refused):

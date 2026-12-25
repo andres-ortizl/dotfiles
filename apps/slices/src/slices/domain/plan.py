@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from hashlib import sha256
 
+from slices.domain.agents import Agents, parse_agents
 from slices.domain.errors import SlicesError
 
 HEADING = re.compile(r"^###\s+([A-Za-z][A-Za-z0-9]*(?:-[a-z0-9]+)*):\s+(.+?)\s*$")
@@ -13,6 +14,7 @@ CHECK = re.compile(r"^\s*[-*]\s+(AC\d+)( \(paid\))?:\s+(.*?)\s*$")
 RUNNABLE = re.compile(r"^`(.+)`\s*->\s*(pass|no output)(?::\s*(.+))?$")
 FOR_THE_USER = re.compile(r"^(.+?)\s*->\s*pending user$")
 LOCKED = re.compile(r"^(?:\*\*|##\s+)Locked decisions(?::\*\*|:)?\s*(.*)$")
+AGENTS = re.compile(r"^\*\*Agents:\*\*(.*)$", re.MULTILINE)
 NEW_FILE = re.compile(r"`([^`]+)`\s*\(new\)")
 GOAL_WORDS = 40
 
@@ -104,6 +106,7 @@ class Plan:
 
     slices: Mapping[str, Slice]
     locked: str = ""
+    agents: Agents = field(default_factory=dict)
 
     def slice_id(self, name: str) -> str:
         """The full id of a slice named by its id or its number: `S1` is `S1-first-thing`, never `S12`."""
@@ -155,7 +158,10 @@ def parse_plan(text: str) -> Plan:
             raise SlicesError(
                 f"plan.md: write `{line}` as `### S1-lowercase-name: Title`"
             )
-    return Plan(slices, locked_decisions(text))
+    agents = AGENTS.search(text)
+    return Plan(
+        slices, locked_decisions(text), parse_agents(agents[1] if agents else "")
+    )
 
 
 def parse_slice(slice_id: str, name: str, lines: list[str]) -> Slice:

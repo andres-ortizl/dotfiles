@@ -47,6 +47,7 @@ class Task:
     role: Actor
     round: int
     issued: AssignmentIssued
+    event_id: str
 
 
 def open_task(loop: Loop, slice_name: str) -> Task:
@@ -57,7 +58,7 @@ def open_task(loop: Loop, slice_name: str) -> Task:
             f"{progress.slice.id} is {progress.state} and nobody has an assignment on it;"
             " a report is handed in once"
         )
-    return Task(progress, event.by, event.round, event.data)
+    return Task(progress, event.by, event.round, event.data, event.id)
 
 
 def submit_coder(
@@ -71,16 +72,14 @@ def submit_coder(
 ) -> Sequence[Event]:
     """Accept the work of a coder when every check passes on the commit that they name."""
     if report.stop:
-        data = SliceStopped(report.stop.gate, report.stop.reason)
+        stop = report.stop
+        data = SliceStopped(stop.gate, stop.reason, stop_path(task))
         return keep(task, data, report, loops, clock)
     slice = task.progress.slice
     worktree = Path(task.issued.worktree)
     if problems := coder_problems(report, [check.id for check in slice.paid]):
         raise refusal(problems)
-    if not task.progress.is_rehearsed:
-        raise SlicesError(
-            f"the checks of {slice.id} changed after the rehearsal; run `slices rehearse`"
-        )
+    loops.load().check_rehearsed(task.progress)
     head = repository.resolve_commit(worktree, report.head or "")
     check_commit(worktree, head, repository)
     if not repository.contains(worktree, task.issued.base, head):
@@ -89,7 +88,8 @@ def submit_coder(
             " ask for the assignment again with --base"
         )
     added = repository.added_files(worktree, task.issued.base, head)
-    if problems := unproven_tests(report, added):
+    earlier = [loops.coder_report(path) for path in task.progress.coder_reports]
+    if problems := unproven_tests([*earlier, report], added):
         raise refusal(problems)
 
     known = task.progress.passed_at(head)
@@ -109,10 +109,12 @@ def submit_coder(
     check_commit(worktree, head, repository, after=True)
     if failed:
         ids = tuple(check.id for check, _ in failed)
-        data = ReportRejected(head, ids, tuple(passed))
+        data = ReportRejected(head, slice.fingerprint, ids, tuple(passed))
         add(task, [data], loops, clock)
         raise refusal([text for _, text in failed])
-    data = ReportSubmitted(head, report.summary, report_path(task), tuple(passed))
+    data = ReportSubmitted(
+        head, slice.fingerprint, report.summary, report_path(task), tuple(passed)
+    )
     return keep(task, data, replace(report, head=head), loops, clock)
 
 
@@ -138,10 +140,14 @@ def submit_reviewer(
 
 
 def keep(
-    task: Task, data: EventData, report: Report, loops: LoopStore, clock: Clock
+    task: Task,
+    data: ReportSubmitted | ReviewFinished | SliceStopped,
+    report: Report,
+    loops: LoopStore,
+    clock: Clock,
 ) -> Sequence[Event]:
     """The report as a file, with its facts and what it leaves for others as events."""
-    return add(task, [data, *loose_ends(report)], loops, clock, report)
+    return add(task, [data, *loose_ends(report)], loops, clock, (data.report, report))
 
 
 def add(
@@ -149,15 +155,20 @@ def add(
     items: Sequence[EventData],
     loops: LoopStore,
     clock: Clock,
-    report: Report | None = None,
+    file: tuple[str, Report] | None = None,
 ) -> Sequence[Event]:
     slice_id = task.progress.slice.id
     drafts = [Draft(data, task.role, slice_id, round=task.round) for data in items]
 
     def change(loop: Loop) -> list[Event]:
+        now = loop.progress(slice_id).open_assignment
+        if now and now.id != task.event_id:
+            raise SlicesError(
+                f"the assignment of {slice_id} changed in the meantime; submit again"
+            )
         events = loop.admit(drafts, clock())
-        if report:
-            loops.keep_report(report_path(task), report)
+        if file:
+            loops.keep_report(*file)
         return events
 
     return loops.extend(change)
@@ -184,6 +195,12 @@ def notice(item: Notice) -> NoticeRaised:
 
 def report_path(task: Task) -> str:
     return f"reports/{task.progress.slice.id}-{task.role}-r{task.round}.json"
+
+
+def stop_path(task: Task) -> str:
+    """A round can stop more than once."""
+    earlier = sum(isinstance(e.data, SliceStopped) for e in task.progress.events)
+    return report_path(task).replace(".json", f"-stop{earlier + 1}.json")
 
 
 def check_commit(

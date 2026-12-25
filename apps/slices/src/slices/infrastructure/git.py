@@ -91,9 +91,20 @@ class GitRepository:
         )
         return Path(json.loads(made)["path"])
 
+    def is_on(self, worktree: Path, branch: str | None) -> bool:
+        return worktree.is_dir() and self.branch(worktree) == branch
+
+    def open_worktree(self, repository: Path, branch: str) -> Path:
+        found = run(
+            ["wt", "switch", branch, "--no-cd", "-y", "--format", "json"], repository
+        )
+        return Path(json.loads(found)["path"])
+
     def changes(self, worktree: Path) -> list[str]:
         """`-z`, because git quotes an unusual name without it."""
-        listed = git("status", "--porcelain", "-z", "--no-renames", cwd=worktree)
+        # The user can have turned the new files off in their configuration.
+        shown = ["--no-renames", "--untracked-files=normal"]
+        listed = git("status", "--porcelain", "-z", *shown, cwd=worktree)
         return [entry.strip()[2:].strip() for entry in listed.split("\0") if entry]
 
     def contains(self, worktree: Path, ancestor: str, commit: str) -> bool:

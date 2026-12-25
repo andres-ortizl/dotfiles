@@ -73,18 +73,18 @@ STORED = [
         {"worktree": "/a", "base": "b", "branch": "c", "head": "d"},
     ),
     (
-        ReportSubmitted("a", "b", "c", ("AC1",)),
-        {"head": "a", "summary": "b", "report": "c", "passed": ["AC1"]},
+        ReportSubmitted("a", "f", "b", "c", ("AC1",)),
+        {"head": "a", "checks": "f", "summary": "b", "report": "c", "passed": ["AC1"]},
     ),
     (
-        ReportRejected("a", ("AC1",), ("AC2",)),
-        {"head": "a", "failed": ["AC1"], "passed": ["AC2"]},
+        ReportRejected("a", "f", ("AC1",), ("AC2",)),
+        {"head": "a", "checks": "f", "failed": ["AC1"], "passed": ["AC2"]},
     ),
     (
         ReviewFinished("a", "fix", 1, 2, "b"),
         {"head": "a", "verdict": "fix", "must_fix": 1, "should_fix": 2, "report": "b"},
     ),
-    (SliceStopped("a", "b"), {"gate": "a", "reason": "b"}),
+    (SliceStopped("a", "b", "c"), {"gate": "a", "reason": "b", "report": "c"}),
     (SliceFinished("a"), {"result": "a"}),
     (PrOpened("a"), {"pr": "a"}),
     (PrMerged("a", "b"), {"pr": "a", "commit": "b"}),

@@ -7,6 +7,7 @@ from typing import Protocol
 
 from atelier.harness import CommandRun
 
+from slices.domain.agents import AgentChoice
 from slices.domain.assignment import Assignment
 from slices.domain.checks import Outcome
 from slices.domain.errors import SlicesError
@@ -68,6 +69,14 @@ class Repository(Protocol):
         """A new worktree on a new branch, ready to work in."""
         ...
 
+    def is_on(self, worktree: Path, branch: str | None) -> bool:
+        """True when the worktree is there and has this branch; None is no branch at all."""
+        ...
+
+    def open_worktree(self, repository: Path, branch: str) -> Path:
+        """The worktree of a branch that exists, a new one when it has none."""
+        ...
+
     def changes(self, worktree: Path) -> list[str]:
         """The files that are not as they are in the last commit, also the new ones."""
         ...
@@ -81,6 +90,16 @@ class Repository(Protocol):
 
 class Shell(Protocol):
     def run(self, command: str, folder: Path) -> Outcome: ...
+
+
+class AgentRunner(Protocol):
+    def run(self, choice: AgentChoice, assignment: Assignment, folder: Path) -> Outcome:
+        """Start an agent on an assignment and wait for its end."""
+        ...
+
+    def stop(self) -> None:
+        """End every agent that runs now."""
+        ...
 
 
 class PythonEnvironment(Protocol):
@@ -107,6 +126,10 @@ class LoopStore(Protocol):
         No other writer gets in between, and when `change` raises nothing is written.
         Returns them as they were stored, without the secrets.
         """
+        ...
+
+    def one_assignment(self) -> AbstractContextManager[None]:
+        """Nobody else prepares an assignment of this loop meanwhile; `extend` still works."""
         ...
 
     def stage_output(self, output: str) -> Path:
@@ -145,6 +168,10 @@ class LoopStore(Protocol):
         """A folder for the files of an agent that nobody keeps."""
         ...
 
+    def keep_log(self, slice_id: str, name: str, text: str) -> Path:
+        """Write what an agent printed, in the scratch folder of the slice."""
+        ...
+
     def clean(self, slice_id: str) -> None:
         """Remove the scratch folder of a slice, and the outputs that a dead process left."""
         ...
@@ -156,6 +183,10 @@ class AgentStore(Protocol):
     def assign(self, agent: str, assignment: Assignment) -> None: ...
 
     def assignment_of(self, agent: str) -> Assignment | None: ...
+
+    def release(self, agent: str) -> None:
+        """Its next commands are not about the assignment."""
+        ...
 
     def keep_running(self, run: CommandRun, assignment: Assignment) -> None: ...
 

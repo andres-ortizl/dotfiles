@@ -13,7 +13,7 @@ LINE = re.compile(
 
 # Any words may come before it, such as `uv run`, but not a quote: that is a text to look for.
 COMMAND = re.compile(
-    r"(?:^|[;&|(])[^'\"\n;&|(]*?\bslices[ \t]+assignment\s", re.MULTILINE
+    r"(?:^|[;&|(])[^'\"\n;&|(]*?\bslices[ \t]+(assignment|submit)\s", re.MULTILINE
 )
 
 
@@ -34,7 +34,12 @@ def assignment_line(assignment: Assignment) -> str:
 
 def asks_for_assignment(command: str) -> bool:
     """True when `slices assignment` is a command there, and not a text that somebody looks for."""
-    return bool(COMMAND.search(command))
+    return "assignment" in COMMAND.findall(command)
+
+
+def hands_in(command: str) -> bool:
+    """True when `slices submit` is a command there."""
+    return "submit" in COMMAND.findall(command)
 
 
 def find_assignment(text: str) -> Assignment | None:

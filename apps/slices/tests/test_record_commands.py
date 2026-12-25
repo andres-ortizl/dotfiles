@@ -269,3 +269,11 @@ def test_the_line_of_an_assignment_can_be_read_back():
     assert line == "Assignment: S1-first, explorer, round 3, loop /a folder/loops/x"
     assert find_assignment(f"Built atelier\n{line}\n\ntext") == assignment
     assert find_assignment(f"> {line}") is None
+
+
+@pytest.mark.parametrize(("exit", "kept"), [(0, 1), (1, 2)])
+def test_after_its_report_an_agent_has_no_assignment(hook, exit, kept):
+    hook.assign("a")
+    hook.command(CommandRun("a", "slices submit loop S1 r.json", "/r", exit, 1, "x"))
+    hook.command(CommandRun("a", "make other", "/r", 0, 1, "x"))
+    assert len(hook.events()) == kept

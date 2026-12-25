@@ -8,6 +8,12 @@ from dataclasses import dataclass
 from slices.domain.plan import Check, Expected, Slice
 
 SEARCHES = {"grep", "egrep", "rg", "ag"}
+# A redirection with its file, a word with its quotes, or an operator.
+TOKEN = re.compile(
+    r"""(?P<redirection>\d*&?[<>][<>&]*\s*[^\s|;&()<>]*)"""
+    r"""|(?P<word>(?:[^\s'"\\|;&()<>]|\\.|'[^']*'|"(?:\\.|[^"\\])*")+)"""
+    r"""|(?P<operator>[|;&()]+)"""
+)
 RANGE = re.compile(r"[^\s.]\.\.\.?[^\s.]")
 NOT_A_PATH = re.compile(r"^(HEAD\S*|origin/\S+|\S*~\d*|[0-9a-f]{7,40})$")
 # Only the shell's own error line: other output can quote the phrase.
@@ -45,8 +51,7 @@ def problems_of(slice: Slice, immutable: Sequence[str] = ()) -> list[str]:
 
 def command_problems(check: Check, immutable: Sequence[str]) -> list[str]:
     problems = []
-    for part in re.split(r"&&|\|\||;|\|", check.text):
-        words = split(part)
+    for words, reads_a_pipe in parts(check.text):
         if words[:2] == ["cd", "-"]:
             problems.append("`cd -` goes nowhere in a new shell; use an absolute path")
         if runs_a_whole_suite(words) and "whole suite" not in check.note:
@@ -61,16 +66,20 @@ def command_problems(check: Check, immutable: Sequence[str]) -> list[str]:
         if check.expected is Expected.NO_OUTPUT:
             problems += [
                 f"it searches {path}, which keeps old text; leave it out with ':!{path}'"
-                for path in searched_records(words, immutable)
+                for path in searched_records(words, immutable, reads_a_pipe)
             ]
     return problems
 
 
-def split(command: str) -> list[str]:
-    try:
-        return shlex.split(command)
-    except ValueError:
-        return command.split()
+def parts(command: str) -> list[tuple[list[str], bool]]:
+    """The words of each simple command, and whether it reads what the one before it prints."""
+    found: list[tuple[list[str], bool]] = [([], False)]
+    for token in TOKEN.finditer(command):
+        if operator := token["operator"]:
+            found.append(([], operator in ("|", "|&")))
+        elif word := token["word"]:
+            found[-1][0].extend(shlex.split(word))
+    return found
 
 
 def runs_a_whole_suite(words: Sequence[str]) -> bool:
@@ -88,7 +97,9 @@ def runs_a_whole_suite(words: Sequence[str]) -> bool:
     return False
 
 
-def searched_records(words: Sequence[str], immutable: Sequence[str]) -> list[str]:
+def searched_records(
+    words: Sequence[str], immutable: Sequence[str], reads_a_pipe: bool
+) -> list[str]:
     is_git = words[:2] == ["git", "grep"]
     if not is_git and (not words or words[0] not in SEARCHES):
         return []
@@ -101,7 +112,9 @@ def searched_records(words: Sequence[str], immutable: Sequence[str]) -> list[str
         for path in paths
         if path.startswith(":")
     ]
-    searched = [path for path in paths if not path.startswith(":")] or ["."]
+    searched = [path for path in paths if not path.startswith(":")]
+    if not searched and (is_git or not reads_a_pipe):
+        searched = ["."]
     return [
         record
         for record in immutable

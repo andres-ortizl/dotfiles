@@ -57,7 +57,7 @@ def slice_json(item: SliceStatus) -> dict[str, Any]:
         }
         if review
         else None,
-        "prs": item.progress.pull_requests,
+        "prs": [str(ref) for ref in item.progress.pull_requests],
         "followups_open": item.followups,
         "next": item.next,
     }
@@ -70,7 +70,7 @@ def cells(item: SliceStatus) -> tuple[str, ...]:
         progress.slice.text("Goal"),
         progress.state,
         str(progress.round or ""),
-        " ".join(progress.pull_requests),
+        " ".join(map(str, progress.pull_requests)),
         item.next,
     )
 

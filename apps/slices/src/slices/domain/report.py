@@ -144,9 +144,12 @@ def coder_problems(report: CoderReport, paid: Sequence[str]) -> list[str]:
     return problems
 
 
-def unproven_tests(report: CoderReport, added: Sequence[str]) -> list[str]:
+def unproven_tests(reports: Sequence[CoderReport], added: Sequence[str]) -> list[str]:
+    """Each new test needs its proof once, in any round."""
     proven = {
-        proof.file.partition("::")[0].removeprefix("./") for proof in report.tests
+        proof.file.partition("::")[0].removeprefix("./")
+        for report in reports
+        for proof in report.tests
     }
     return [
         f"tests: {path} is new; show how it failed before the change, or with a change to the code"

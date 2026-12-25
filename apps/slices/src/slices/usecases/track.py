@@ -17,7 +17,6 @@ from slices.domain.progress import CLOSED, Progress, State
 from slices.domain.pull_request import (
     Assessment,
     PullRequestRef,
-    parse_reference,
 )
 from slices.domain.pull_request import State as PullRequestState
 from slices.ports import LoopStore, PullRequestHost
@@ -89,7 +88,7 @@ def references(progress: Progress) -> list[PullRequestRef]:
     """Nobody needs the PRs of a slice that is over."""
     if progress.state in CLOSED:
         return []
-    return [parse_reference(text) for text in progress.pull_requests]
+    return progress.pull_requests
 
 
 def count_open(loop: Loop, shape: type, slice_id: str | None = None) -> int:
@@ -175,8 +174,8 @@ def land(
             waiting.append(f"{slice_id}: {states}")
             continue
         drafts = [
-            Draft(PrMerged(text, commit), Actor.MAIN, slice_id)
-            for text, item in zip(progress.pull_requests, found, strict=True)
+            Draft(PrMerged(str(item.pull_request.ref), commit), Actor.MAIN, slice_id)
+            for item in found
             if (commit := item.pull_request.merge_commit)
         ]
         events += loops.extend(lambda loop, drafts=drafts: loop.admit(drafts, clock()))

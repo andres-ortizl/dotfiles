@@ -58,6 +58,13 @@ class LoopFolder:
                 raise
         return events
 
+    @contextmanager
+    def one_assignment(self) -> Generator[None]:
+        """Not the lock of the log: git and its hooks can take minutes."""
+        with (self.scratch("") / ".assignment").open("w") as file:
+            fcntl.flock(file, fcntl.LOCK_EX)
+            yield
+
     def stage_output(self, output: str) -> Path:
         clean = self.redactor.text(output)
         staged = self.outputs / f".{uuid4()}"
@@ -106,6 +113,11 @@ class LoopFolder:
     def scratch(self, slice_id: str) -> Path:
         path = self.path / "scratch" / slice_id
         path.mkdir(parents=True, exist_ok=True)
+        return path
+
+    def keep_log(self, slice_id: str, name: str, text: str) -> Path:
+        path = self.scratch(slice_id) / name
+        self.write(path, self.redactor.text(text))
         return path
 
     def clean(self, slice_id: str) -> None:

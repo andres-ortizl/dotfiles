@@ -1,9 +1,10 @@
 """How the work of a repository reaches its main branch."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar
 
+from slices.domain.agents import Agents
 from slices.domain.errors import SlicesError
 from slices.domain.events import Text
 
@@ -42,9 +43,13 @@ class Delivery(Text):
 
 @dataclass(frozen=True)
 class RepositoryRules:
-    """`immutable_paths` keep old text on purpose, such as decision records."""
+    """`immutable_paths` keep old text on purpose, such as decision records.
+
+    `agents` are the ones of every loop here whose plan does not name others.
+    """
 
     __pydantic_config__: ClassVar = {"extra": "forbid"}
 
     delivery: Delivery = Delivery()
     immutable_paths: tuple[str, ...] = ()
+    agents: Agents = field(default_factory=dict)

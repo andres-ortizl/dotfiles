@@ -58,7 +58,7 @@ def test_each_slice_says_what_it_waits_for(story):
     story.verdict()
     assert steps(story)[0] == "record slice.finished"
     story.code(slice="S3")
-    story.add(SliceStopped("a", "b"), Actor.CODER, "S3", 1)
+    story.add(SliceStopped("a", "b", "r.json"), Actor.CODER, "S3", 1)
     assert "stopped for the user" in steps(story)[2]
 
 

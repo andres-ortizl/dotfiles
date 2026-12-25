@@ -169,10 +169,14 @@ class AssignmentIssued(EventData):
 
 @dataclass(frozen=True)
 class ReportSubmitted(EventData):
-    """A coder's work whose checks all passed at `head`; the whole report is in the file `report`."""
+    """A coder's work whose checks all passed at `head`; the whole report is in the file `report`.
+
+    `checks` says which ones they were, as in RehearsalFinished.
+    """
 
     type = "report.submitted"
     head: str
+    checks: str
     summary: str
     report: str
     passed: tuple[str, ...] = ()
@@ -184,6 +188,7 @@ class ReportRejected(EventData):
 
     type = "report.rejected"
     head: str
+    checks: str
     failed: tuple[str, ...]
     passed: tuple[str, ...] = ()
 
@@ -202,11 +207,12 @@ class ReviewFinished(EventData):
 
 @dataclass(frozen=True)
 class SliceStopped(EventData):
-    """The coder met a decision that is not theirs."""
+    """The coder met a decision that is not theirs; the whole report is in the file `report`."""
 
     type = "slice.stopped"
     gate: str
     reason: str
+    report: str
 
 
 @dataclass(frozen=True)

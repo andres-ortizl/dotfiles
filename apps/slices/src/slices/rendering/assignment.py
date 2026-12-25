@@ -37,8 +37,13 @@ def facts(work: Work) -> Iterable[str]:
     yield section("Constraints", "\n".join(filter(None, rules)))
     if work.locked:
         yield section("Locked decisions", work.locked)
-    if work.decisions:
-        yield section("Decisions of the user", bullets(map(decision, work.decisions)))
+    if work.choices:
+        said = (choice(mine, other) for mine, other in work.choices)
+        yield section("Decisions of the user", bullets(said))
+    if work.stopped and (stop := work.stopped.stop):
+        why = [f"The decision: {stop.gate}", f"Why: {stop.reason}"]
+        why.append(f"Done until then: {work.stopped.summary}")
+        yield section("Where an earlier coder stopped", bullets(why))
     if work.review and work.review.findings and not is_passed(work.review):
         to = "fix" if work.assignment.role is Actor.CODER else "see fixed"
         found = "\n\n".join(
@@ -64,11 +69,16 @@ def steps(work: Work) -> Iterable[str]:
         yield f"Read the diff: `git diff {base} {head}`. Read the code that it touches too."
         if work.review and not is_passed(work.review):
             yield "Make sure that each finding above is fixed, with the case that showed it."
-            yield "Then review what changed since that review. Name a late finding in `notices`."
+            yield (
+                f"Then review what changed since that review: `git diff {work.review.head} {head}`."
+                " Name a late finding in `notices`."
+            )
         else:
             yield "Look for inputs and situations that give a wrong result, and try them."
         yield "Do not change the worktree. To break the code on purpose, make your own copy with `git worktree add --detach` and remove it."
         return
+    if work.stopped:
+        yield "The user has answered since the stop. Look at the commits that are there and go on from them."
     if work.review and is_passed(work.review):
         yield "The last review passed. Fix only what the message that came with this assignment asks."
     elif work.review:
@@ -114,15 +124,20 @@ def coder(report: CoderReport) -> str:
 def finding(number: int, item: Finding) -> str:
     return "\n".join(
         (
-            f"### {number}. [{item.severity}] {item.title}",
+            f"### {number}. [{item.severity}] {one_line(item.title)}",
             "",
-            f"- Where: {item.location}",
+            f"- Where: {one_line(item.location)}",
             f"- What it is: {indent(item.what)}",
             f"- Problem: {indent(item.problem)}",
             f"- If we leave it: {indent(item.consequence)}",
             f"- Proposed fix: {indent(item.fix)}",
         )
     )
+
+
+def choice(data: DecisionMade, other: DecisionMade | None) -> str:
+    text = decision(data)
+    return f"{text} (about this proposal: {decision(other)})" if other else text
 
 
 def decision(data: DecisionMade) -> str:
@@ -139,6 +154,10 @@ def section(title: str, text: str) -> str:
 
 def bullets(items: Iterable[str]) -> str:
     return "\n".join(f"- {indent(item)}" for item in items)
+
+
+def one_line(text: str) -> str:
+    return " ".join(text.split())
 
 
 def indent(text: str) -> str:

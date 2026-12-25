@@ -1,5 +1,6 @@
 import json
 import os
+import signal
 import sys
 from collections.abc import Iterable, Sequence
 from dataclasses import MISSING, fields
@@ -17,6 +18,7 @@ from slices.domain.pull_request import Assessment, PullRequestRef, parse_referen
 from slices.domain.redaction import Redactor, known_secrets
 from slices.domain.report import CoderReport, ReviewerReport
 from slices.infrastructure.agent_folder import AgentFolder, state_folder
+from slices.infrastructure.agent_runner import ProgramRunner
 from slices.infrastructure.event_format import data_class, encode, parse_data
 from slices.infrastructure.git import GitRepository
 from slices.infrastructure.github import GitHub
@@ -37,11 +39,13 @@ from slices.usecases.check_pull_requests import (
 from slices.usecases.queries import Entry, search_commands, search_events
 from slices.usecases.record_events import record_events
 from slices.usecases.rehearse import rehearse, slices_to_rehearse
+from slices.usecases.run import Run, run_slices
 from slices.usecases.run_tests_at_commit import run_tests_at_commit
 from slices.usecases.submit import open_task, submit_coder, submit_reviewer
 from slices.usecases.track import land, loop_status
 
 EXIT_NOT_READY = 3
+AGENT_TIMEOUT = 4 * 3600
 STATUS_SCHEMA = 3
 
 app = typer.Typer(
@@ -55,8 +59,12 @@ app = typer.Typer(
 LoopArgument = Annotated[Path, typer.Argument(help="The loop folder")]
 
 
+def own_redactor() -> Redactor:
+    return Redactor(known_secrets(os.environ))
+
+
 def open_loop(path: Path) -> LoopFolder:
-    return LoopFolder(path, Redactor(known_secrets(os.environ)))
+    return LoopFolder(path, own_redactor())
 
 
 def event_types_help() -> str:
@@ -218,7 +226,7 @@ def rehearse_command(
                 slice_id,
                 GitRepository().top(Path.cwd()),
                 loops=folder,
-                shell=Bash(),
+                shell=Bash(own_redactor()),
                 clock=clock,
                 immutable=rules.immutable_paths,
             )
@@ -286,10 +294,50 @@ def submit_command(
     places = {"loops": folder, "repository": GitRepository(), "clock": clock}
     if task.role is Actor.CODER:
         coded = parse_report(CoderReport, text)
-        events = submit_coder(task, coded, shell=Bash(), **places)
+        events = submit_coder(task, coded, shell=Bash(own_redactor()), **places)
     else:
         events = submit_reviewer(task, parse_report(ReviewerReport, text), **places)
     print(entry_line(Entry(events[0], None)))
+
+
+@app.command("run", epilog="Example: slices run <loop> S3 S4")
+def run_command(
+    loop: LoopArgument,
+    names: Annotated[
+        list[str] | None,
+        typer.Argument(
+            metavar="[SLICE]...", help="Only these; else all that can go on"
+        ),
+    ] = None,
+    base: Annotated[
+        str | None,
+        typer.Option("--base", help="The commit that a slice without work starts from"),
+    ] = None,
+) -> None:
+    """Start the agents of some slices, coder and reviewer in turn, until each one passes or waits for the user.
+
+    The plan says which harness and model each role has: `**Agents:** coder = pi:openai/gpt:high,
+    reviewer = claude:opus`. Without that line, [agents] of ~/.config/slices/<repo>.toml does, and
+    then claude. What each agent printed is in <loop>/scratch/<slice>/.
+    """
+    folder = open_loop(loop)
+    problems = run_slices(
+        names or [],
+        Run(
+            Path.cwd(),
+            folder,
+            GitRepository(),
+            ProgramRunner(
+                Bash(own_redactor(), AGENT_TIMEOUT), os.environ.get("SHELL", "bash")
+            ),
+            clock,
+            lambda line: print(line, flush=True),
+            load_rules(rules_folder(), folder.repository).agents,
+            base,
+        ),
+    )
+    if problems:
+        raise SlicesError("\n".join(problems))
 
 
 @app.command(
@@ -422,6 +470,8 @@ def run_at_sha(
 
 def main() -> None:
     """Every failure is one line on stderr, because an agent reads it."""
+    # An exception and not a sudden end, so that the checks that run now stop too.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     try:
         code = app(
             sys.argv[1:] or ["--help"], prog_name="slices", standalone_mode=False
