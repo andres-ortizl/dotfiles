@@ -25,10 +25,12 @@ UPPER_NAME = (
     r"|(?:API|ACCESS|PRIVATE|SECRET|AUTH|ENCRYPTION|SIGNING|MASTER)_?KEYS?)"
 )
 # The start of a word, also after a line break or a colour that is written as text.
-AFTER_ESCAPE = r"(?<=\\[nrt])|(?<=\[[0-9]m)|(?<=\[[0-9][0-9]m)"
-START = rf"(?:(?<![A-Za-z0-9_])|{AFTER_ESCAPE})"
-# A JWT has hyphens inside, so one hyphen starts it only at the start of a line, as in a diff.
-JWT_START = rf"(?:(?<![A-Za-z0-9_-])|(?<=\n-)|{AFTER_ESCAPE})"
+START = r"(?:(?<![A-Za-z0-9_])|(?<=\\[nrt])|(?<=[0-9\[;]m))"
+# A JWT has hyphens and "m" inside, so what may come before it is more exact, or a long line is slow.
+JWT_START = (
+    r"(?:(?<![A-Za-z0-9_-])|(?<=\n-)|(?<=\\[nrt])"
+    r"|(?<=\[[0-9]m)|(?<=[\[;][0-9][0-9]m))"
+)
 KEY_FORMS = re.compile(
     r"-----BEGIN [A-Z ]{0,20}PRIVATE KEY-----"
     r"(?:(?s:.){1,10000}?-----END [A-Z ]{0,20}PRIVATE KEY-----"
@@ -65,9 +67,11 @@ NAMED_VALUES = [
             r"([A-Za-z0-9._~+/=-]{12,})"
         ),
         rf"(://[^\s/:@]{{0,100}}:){NOT_A_VARIABLE}([^\s/@]+)(?=@)",
-        rf"({CURL_USER}\"[^\s:\"]{{1,100}}:){NOT_A_VARIABLE}([^\"\n]{{6,}})",
-        rf"({CURL_USER}'[^\s:']{{1,100}}:)([^'\n]{{6,}})",
-        rf"({CURL_USER}[^\s:\"']{{1,100}}:){NOT_A_VARIABLE}([^\s\"']{{6,}})",
+        # The two empty groups remember which quote is open.
+        (
+            rf"({CURL_USER}(?:\"(?P<double>)|'(?P<single>)|)[^\s:\"']{{1,100}}:){NOT_A_VARIABLE}"
+            r"(?P<value>(?(double)[^\"\n]|(?(single)[^'\n]|[^\s\"'])){6,})"
+        ),
         # API_KEY=value and API_KEY="some words", as a shell or a .env file writes them
         rf"({UPPER_NAME}[A-Z0-9_]{{0,40}}=\"){NOT_A_VARIABLE}([^\"\n]{{6,}})",
         rf"({UPPER_NAME}[A-Z0-9_]{{0,40}}=')([^'\n]{{6,}})",
@@ -75,7 +79,8 @@ NAMED_VALUES = [
         # OPENAI_KEY=value: other keys have such names, so the value must look like a secret
         (
             rf"(_(?:KEY|PAT)\\?[\"']?{AFTER_A_NAME}\\?[\"']?)"
-            rf"({UUID}|{MIXED}(?>[A-Za-z0-9_.+/=]{{16,}}))(?![\w-])"
+            rf"({UUID}|{MIXED}(?>[A-Za-z0-9_.+/=]{{16,}})(?![\w-])"
+            rf"|(?=[^\sA-Z]{{0,200}}[A-Z]){MIXED}[\w.+/=-]{{16,}})"
         ),
         # "password": "some words"
         (

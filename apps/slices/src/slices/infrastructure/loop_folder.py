@@ -60,7 +60,8 @@ class LoopFolder:
             self.outputs.mkdir(exist_ok=True)
             staged.write_text(clean, encoding="utf-8")
         except OSError as error:
-            staged.unlink(missing_ok=True)
+            if self.outputs.is_dir():
+                staged.unlink(missing_ok=True)
             raise SlicesError(f"cannot use {self.outputs}: {error.strerror}") from None
         return staged
 

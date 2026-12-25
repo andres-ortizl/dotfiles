@@ -223,6 +223,31 @@ def test_background_commands_wait_when_the_loop_cannot_take_them(hook):
     assert len(list((hook.folder.path / "outputs").iterdir())) == 1
 
 
+def test_a_loop_that_is_gone_does_not_stop_the_others(hook):
+    gone = assignment_line(Assignment("/gone/loops/x", "S1", Actor.CODER, 1))
+    folder = hook.folder
+
+    def open_loop(path):
+        if path.startswith("/gone"):
+            raise SlicesError("no loop at /gone")
+        return folder
+
+    hook.open_loop = open_loop
+    hook.agents.assign("a1", find_assignment(gone))
+    hook.command(run(task="t1", running=True, exit=None))
+    hook.assign("a1")
+    hook.command(run(task="t2", running=True, exit=None))
+    with pytest.raises(SlicesError, match="no loop"):
+        hook.stop("a1", ended_with(0))
+    assert [command_of(event).task for event in hook.events()] == ["t2"]
+
+
+def test_an_unusable_outputs_folder_says_why(hook):
+    (hook.folder.path / "outputs").write_text("a file")
+    with pytest.raises(SlicesError, match="cannot use .*outputs: File exists"):
+        hook.folder.stage_output("x")
+
+
 def test_commands_and_the_rest_count_on_their_own(hook, note):
     note("one")
     hook.assign("a1")

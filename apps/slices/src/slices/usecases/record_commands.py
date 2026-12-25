@@ -5,6 +5,7 @@ from pathlib import Path
 from atelier.harness import CommandRun
 
 from slices.domain.assignment import Assignment, asks_for_assignment, find_assignment
+from slices.domain.errors import SlicesError
 from slices.domain.events import CommandFinished, Draft, Event
 from slices.domain.loop import Loop
 from slices.ports import AgentStore, LoopStore
@@ -43,10 +44,17 @@ def record_background_commands(
     agent had when it started.
     """
     running = agents.running(agent)
+    failures = []
     for assignment in {given: None for _, given in running}:
         ended = finish([run for run, given in running if given == assignment])
-        save(ended, assignment, open_loop, clock)
+        try:
+            save(ended, assignment, open_loop, clock)
+        except SlicesError as error:
+            failures.append(error)
+            continue
         agents.forget_running([run for run in ended if run.exit is not None])
+    if failures:
+        raise failures[0]
 
 
 def save(
