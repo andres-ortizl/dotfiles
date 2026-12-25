@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 268 64" role="img" aria-label="atelier">
+  <g fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="butt" stroke-linejoin="miter">
+    <path d="M6 60V30A24 24 0 0 1 30 6H60"/>
+    <path d="M14 60V30A16 16 0 0 1 30 14H60"/>
+    <path d="M22 60V30A8 8 0 0 1 30 22H60"/>
+    <path d="M30 60V30H60"/>
+  </g>
+  <g fill="currentColor" fill-rule="evenodd">
+    <path transform="translate(80 0)" d="M31 20V52H26V48C24 51 20 52.5 15 52.5C5.5 52.5 0 47 0 37V35Q0 20 15 20ZM26 25H15Q5.5 25 5.5 35V37Q5.5 47.5 15.5 47.5Q26 47.5 26 37Z"/>
+    <path transform="translate(117 0)" d="M6 10H11.5V20H22V25H11.5V40Q11.5 47 18.5 47H22V52H18Q6 52 6 40V25H0V20H6Z"/>
+    <path transform="translate(145 0)" d="M30 38H5.5Q6 47.5 16 47.5H28V52H16Q0 52 0 36Q0 19.5 15.5 19.5Q30 19.5 30 35ZM5.5 33.5H24.5Q24 24 15 24Q6.5 24 5.5 33.5Z"/>
+    <path transform="translate(182 0)" d="M0 6H5.5V52H0Z"/>
+    <path transform="translate(196 0)" d="M0 20H5.5V52H0ZM0 7H5.5V13H0Z"/>
+    <path transform="translate(209 0)" d="M30 38H5.5Q6 47.5 16 47.5H28V52H16Q0 52 0 36Q0 19.5 15.5 19.5Q30 19.5 30 35ZM5.5 33.5H24.5Q24 24 15 24Q6.5 24 5.5 33.5Z"/>
+    <path transform="translate(246 0)" d="M0 52V35Q0 20 15 20H18V25H15Q5.5 25 5.5 35V52Z"/>
+  </g>
+</svg>

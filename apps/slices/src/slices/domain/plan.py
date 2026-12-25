@@ -7,6 +7,7 @@ from hashlib import sha256
 from slices.domain.errors import SlicesError
 
 HEADING = re.compile(r"^###\s+([A-Za-z][A-Za-z0-9]*(?:-[a-z0-9]+)*):\s+(.+?)\s*$")
+MEANT_AS_A_SLICE = re.compile(r"^###\s+S\d")
 FIELD = re.compile(r"^- \*\*([^:*]+):\*\*\s*(.*)$")
 CHECK = re.compile(r"^\s*[-*]\s+(AC\d+)( \(paid\))?:\s+(.*?)\s*$")
 RUNNABLE = re.compile(r"^`(.+)`\s*->\s*(pass|no output)(?::\s*(.+))?$")
@@ -150,6 +151,10 @@ def parse_plan(text: str) -> Plan:
                 raise SlicesError(f"plan.md has two slices {heading[1]}")
             slices[heading[1]] = parse_slice(heading[1], heading[2], block)
         heading, block = HEADING.match(line), []
+        if not heading and MEANT_AS_A_SLICE.match(line):
+            raise SlicesError(
+                f"plan.md: write `{line}` as `### S1-lowercase-name: Title`"
+            )
     return Plan(slices, locked_decisions(text))
 
 

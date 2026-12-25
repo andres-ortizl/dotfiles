@@ -11,7 +11,7 @@ Personal rules per repository, added on top of the generic stack. They are Andre
 | Repo rules (team) | the repo's own `CLAUDE.md`, `CONTRIBUTING.md`, `.greptile/` | everyone working in that repo |
 | Repo profile (personal) | `config/claude/profiles/<repo>/<role>.md` | Andrew's sessions in that repo only |
 | Repo packs (personal) | `config/claude/profiles/<repo>/packs/<topic>.md`, indexed in `main.md` | only a task or slice whose trigger matches |
-| Repo delivery (personal) | `config/claude/profiles/<repo>/profile.toml`: `[delivery]` `mode` (`stack` with `max_prs`, or `single` with `reason`) and `bot`; optional top-level `artifacts = ["<name>"]` names other folders under `~/.artifacts` that are this repository | the `slices` script; no file means `stack` with 10 |
+| Repo delivery (personal) | `config/slices/<folder name>.toml`: `immutable_paths` (files that keep old text) and `[delivery]` with `mode` (`stack` with `max_prs`, or `single` with `reason`) and `bot` | the `slices` program; without a file, `stack` with 10 |
 | Facts | auto-memory (`~/.claude/projects/.../memory/`) | the main agent only; subagents never see it |
 
 A rule goes in the narrowest layer that holds it: a rule for every repo goes in `AGENTS.md`, a rule for one repo goes in its profile, and a fact that is not an instruction stays in memory.
@@ -44,4 +44,4 @@ The hook finds the profile from the session's directory: `git remote -v` must co
 
 ## Change a rule
 
-Edit the file; it applies from the next session or subagent. Rules come from the retro of a loop (`slices retro`): a signal that repeats becomes a line in the narrowest layer that holds it. A rule that applies only to some tasks goes in a pack with a trigger, not in a role file.
+Edit the file; it applies from the next session or subagent. Rules come from the retro of a loop (the Retro section of the `slices` skill): a signal that repeats becomes a line in the narrowest layer that holds it. A rule that applies only to some tasks goes in a pack with a trigger, not in a role file.

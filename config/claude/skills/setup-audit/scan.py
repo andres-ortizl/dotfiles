@@ -7,7 +7,6 @@ Never reads ~/.claude.json or any settings file: they can hold secrets.
 """
 
 import argparse
-import json
 import re
 import subprocess
 import time
@@ -20,8 +19,6 @@ DOTFILES = HOME / "code" / "dotfiles"
 DOTFILES_SKILLS = DOTFILES / "config" / "claude" / "skills"
 LINKED_DIRS = ["skills", "commands", "agents", "workflows"]
 LOOPS = HOME / ".artifacts"
-SLICES = Path(__file__).resolve().parents[1] / "slices" / "slices"
-OUTCOME = re.compile(r"\[(used|dup|dropped)")
 
 
 def section(title: str, lines: list[str]) -> None:
@@ -136,38 +133,22 @@ def usage(names: list[str], days: int) -> Counter:
     return Counter({n: counts.get(n, 0) for n in names})
 
 
-def signal_records(loop: Path, *flags: str) -> list[dict]:
+def notices(loop: Path, *flags: str) -> int:
     done = subprocess.run(
-        [str(SLICES), "log", str(loop), "--kind", "signal", "--json", *flags],
+        ["slices", "log", str(loop), "--type", "notice.raised", "--json", *flags],
         capture_output=True,
         text=True,
         check=True,
     )
-    return json.loads(done.stdout)
+    return len(done.stdout.splitlines())
 
 
-def open_signals() -> list[str]:
-    """Open signal records of each loop with a log.jsonl; the untagged signals.md bullets of an older loop."""
+def open_notices() -> list[str]:
     found = []
-    for loop in sorted(LOOPS.glob("*/loops/*")):
-        if (loop / "log.jsonl").is_file():
-            pending, total = (
-                len(signal_records(loop, "--open")),
-                len(signal_records(loop)),
-            )
-        elif (loop / "signals.md").is_file():
-            lines = [
-                x
-                for x in (loop / "signals.md").read_text(errors="ignore").splitlines()
-                if x.startswith("- ")
-            ]
-            pending, total = sum(1 for x in lines if not OUTCOME.search(x)), len(lines)
-        else:
-            continue
-        if pending:
-            found.append(
-                f"{loop.relative_to(LOOPS)}: {pending} of {total} without outcome"
-            )
+    for log in sorted(LOOPS.glob("*/loops/*/events.jsonl")):
+        if pending := notices(log.parent, "--open"):
+            total = notices(log.parent)
+            found.append(f"{log.parent.relative_to(LOOPS)}: {pending} of {total} open")
     return found
 
 
@@ -194,7 +175,7 @@ def main() -> None:
         f"Personal skill uses in the last {days} days",
         [f"{n}: {c}" for n, c in sorted(counts.items(), key=lambda x: x[1])],
     )
-    section("Loops with signals no retro has given an outcome", open_signals())
+    section("Loops with notices that no retro closed", open_notices())
 
 
 if __name__ == "__main__":

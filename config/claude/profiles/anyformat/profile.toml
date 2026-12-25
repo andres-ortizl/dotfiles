@@ -1,6 +1,0 @@
-artifacts = ["anyformat-backend"]
-
-[delivery]
-mode = "stack"
-max_prs = 10
-bot = "greptile"

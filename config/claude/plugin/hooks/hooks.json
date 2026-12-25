@@ -14,12 +14,24 @@
       {
         "hooks": [
           {
-            "command": "/Users/andrew/code/dotfiles/config/claude/hooks/signals-append.py",
-            "timeout": 10,
+            "command": "/Users/andrew/.local/bin/slices-hook claude",
+            "timeout": 30,
             "type": "command"
           }
         ],
-        "matcher": "^Agent$"
+        "matcher": "^Bash$"
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "hooks": [
+          {
+            "command": "/Users/andrew/.local/bin/slices-hook claude",
+            "timeout": 30,
+            "type": "command"
+          }
+        ],
+        "matcher": "^Bash$"
       }
     ],
     "SessionEnd": [
@@ -76,6 +88,15 @@
           }
         ],
         "matcher": "^(coder|reviewer|explorer)$"
+      },
+      {
+        "hooks": [
+          {
+            "command": "/Users/andrew/.local/bin/slices-hook claude",
+            "timeout": 30,
+            "type": "command"
+          }
+        ]
       }
     ],
     "UserPromptSubmit": [

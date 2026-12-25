@@ -52,7 +52,7 @@
     ~/.claude/CLAUDE.md: AGENTS.md
     ~/.claude/commands: config/claude/commands/**
     ~/.claude/skills/: config/claude/skills/*
-    ~/.local/bin/slices: config/claude/skills/slices/slices
+    ~/.config/slices: config/slices/**
     ~/.claude/agents: config/claude/agents/**
     ~/.claude/workflows: config/claude/workflows/**
     ~/.config/nvim/init.lua: config/nvim/init.lua
@@ -77,3 +77,4 @@
 - shell:
     - [git submodule update --init --recursive, Installing submodules]
     - [bash config/raycast/preferences.sh, Applying Raycast preferences]
+    - [bash apps/slices/install.sh, Installing slices]

@@ -80,7 +80,11 @@ def steps(work: Work) -> Iterable[str]:
 
 
 def place(work: Work) -> Iterable[str]:
-    where = " (you are in it, so do not `cd`)" if work.is_here else ""
+    where = (
+        " (you are in it, so do not `cd`)"
+        if work.is_here
+        else " (you are not in it: run your commands there and edit its files)"
+    )
     yield f"- Worktree: {work.issued.worktree}{where}"
     if work.issued.branch:
         yield f"- Branch: {work.issued.branch}"

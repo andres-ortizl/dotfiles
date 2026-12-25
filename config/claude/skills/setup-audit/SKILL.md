@@ -24,7 +24,7 @@ Run [`scan.py`](scan.py) (`python3 -I ~/.claude/skills/setup-audit/scan.py`). It
 
 Look for evidence in three places. Count it; never estimate.
 
-- **The loops** (`slices log <loop> --kind signal --open --json` for each folder in `~/.artifacts/*/loops/`; an unmigrated loop keeps its `signals.md`): group signals that repeat across loops. A group whose rule is already written down means the rule failed: propose a mechanism (a schema field, a check in a script, a hook) instead of a second sentence.
+- **The loops** (`slices log <loop> --type notice.raised --open --json` for each folder in `~/.artifacts/*/loops/` with an `events.jsonl`): group notices that repeat across loops. A group whose rule is already written down means the rule failed: propose a mechanism (a schema field, a check in a script, a hook) instead of a second sentence.
 - **The transcripts** (`~/.claude/projects/*/*.jsonl`):
   - Repeated hand work: the same command run hundreds of times, which a script or an existing tool could replace.
   - The user's own messages: corrections, "no entiendo", requests that repeat. Measure a rate per period, so you can tell whether a rule already works.

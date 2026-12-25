@@ -37,3 +37,9 @@ def test_a_slice_answers_to_its_id_and_to_its_number():
 def test_a_name_without_one_slice_is_refused(name, message):
     with pytest.raises(SlicesError, match=message):
         PLAN.slice_id(name)
+
+
+@pytest.mark.parametrize("heading", ["### S1-A-b: A", "### S1-a A", "### S1"])
+def test_a_heading_that_only_looks_like_a_slice_is_refused(heading):
+    with pytest.raises(SlicesError, match="write `### S1.*` as"):
+        parse_plan(heading)

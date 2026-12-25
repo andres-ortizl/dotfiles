@@ -160,7 +160,7 @@ For user-facing changes:
 - Never add `Co-Authored-By` trailers.
 - Never add an agent name as a commit co-author.
 - Never add AI-attribution labels (`claude-code-assisted`, `ai-generated` and similar) to a PR.
-- Order before a PR: commit, have `reviewer` review the whole diff, fix, then push and open the PR. A slice's reviewer pass counts as that review when the PR holds only that slice's commits. A mechanical change skips it: its grep, its tests, CI and the review bot gate it. Never open a PR, not even a draft, while the review runs. Review every review-bot fix that changes logic before its push.
+- Order before a PR: commit, have `reviewer` review the whole diff, fix, then push and open the PR. The reviewer's pass of a slice counts as that review when the PR holds only the commits of that slice. A mechanical change skips it: its grep, its tests, CI and the review bot gate it. Never open a PR, not even a draft, while the review runs. Review every review-bot fix that changes logic before its push.
 - Do not commit, push, or open a pull request unless the user explicitly asks. An approved slice plan that says a slice ends in a PR counts as asking.
 - Follow the repository's own branch and PR conventions (its CLAUDE.md or CONTRIBUTING.md). Do not assume `main` or `master`.
 
@@ -183,20 +183,21 @@ The user juggles many PRs and agents with little context. Every message must be 
 - Lead with the user-visible symptom and one concrete example (input -> what happens today -> what should happen). Then the mechanism.
 - Gloss any jargon in one line the first time it appears.
 - A decision is one table row: the problem with its example | each option in full, with its cost | the recommendation and why. Add what the answer changes and the default if nobody answers. Never bare "A / B / C".
-- Fetch status before reporting it (PR, CI, review bot, Linear, the loop file). Never report status from memory. For PRs, run `slices status <PR url or owner/repo#N>... --json` and read the JSON: per PR its CI, the review bot (`stale` when it reviewed an older commit), open threads, mergeability and `blockers`.
+- Fetch status before reporting it (PR, CI, review bot, Linear, the loop). Never report status from memory. For PRs, run `slices status <PR url or owner/repo#N>... --json` and read the JSON: per PR its CI, the review bot (`stale` when it reviewed an older commit), open threads, mergeability and `blockers`.
 - Never relay a subagent's "done" or "green" without checking it yourself. Quote the verdict line and the commit it names.
 
-## Slices and loops
+## Agents and loops
 
-Use the `slices` skill for any work split into more than one slice. It keeps the plan, the state and the lessons in `~/.artifacts/<repo>/loops/<epic>/`.
+Delegate by role: `explorer` reads and maps, `coder` implements one scoped change, `reviewer` reviews it. Do not use the built-in `Explore` agent. The final report of each one ends with `Not checked:` and `Signals:` lines.
 
-Delegate by role: `explorer` (Haiku) reads and maps, `coder` (Sonnet) implements one slice, `reviewer` (Opus) reviews it. Do not use the built-in `Explore` agent.
+Test only what a change touches: name the test files. The whole suite of a package runs once, before the PR.
 
-- Every slice has a goal in one sentence, an out-of-scope list, and acceptance criteria written as a command and its expected result. Write them before any code, and get the user's approval.
-- A slice is done only when every acceptance criterion has its evidence pasted (the command and its output) and the reviewer passed it. A slice that ends in a PR is `ready` only when `slices status --json` shows `ready` true for it.
-- Every subagent report ends with `Not checked:` and `Signals:` lines. Name the loop folder in every brief: a hook then ingests the report into the loop's `log.jsonl` (a loop not yet migrated keeps its `signals.md`).
-- When the user asks "how is it going" or "resume", answer from `slices status <loop dir> --json`, never from memory.
-- Close every loop with a retro (`slices retro`): turn the repeated signals into proposed rule or skill changes, apply the ones the user approves, and record an outcome for every signal.
+Most work needs no loop: do it directly, or with these agents. A loop is a plan of several slices that the user approves, with a coder and a reviewer per slice and every fact in a log. Start one only when the user asks for it, with the `slices` skill. In a loop:
+
+- Every slice has a goal in one sentence and checks written as a command and its expected result. The user approves them before any code.
+- A slice is done when its checks passed on its commit and the reviewer passed it. The `slices` program records both; a summary of an agent does not count.
+- When the user asks "how is it going" or "resume", answer from `slices status <loop>`, never from memory.
+- Close it with a retro: turn what repeats into proposed changes to rules or tools, and apply the ones that the user approves.
 
 ## Explanation Style (ASD-STE100-inspired)
 

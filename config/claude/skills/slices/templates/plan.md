@@ -1,38 +1,30 @@
-# <epic> - plan
+# <loop> - plan
 
-**Goal:** <one sentence: what the user can do or see when the epic is done>
+**Goal:** <one sentence: what the user can do or see when the loop is done>
 
 **Out of scope:** <list>
 
-**Locked decisions:** <each decision the user made, with its date; these are not reopened without asking>
+**Locked decisions:** <each decision that the user made; nobody reopens one without asking>
 
 ## Code map
 
-<written from the explorer's map: subsystems, key files by symbol, invariants the slices must respect>
+<from the explorer: subsystems, key files by symbol, invariants that the slices must respect>
 
 ## Slices
 
-<!-- A slice id is S<n>-<slug>: the slug is two or three kebab-case words of the name, as in a branch name. Commands take the full id or the bare S<n>. -->
-
-### S1-<slug>: <name>
-- **Goal:** <one sentence of at most 40 words, user-visible or behavioural>
-- **Constraints:** <one sentence for each rule the agents must keep, with the pack lines; or none>
-- **Out of scope:** <list>
-- **Touches:** <files or areas; mark each file the slice adds as `path` (new)>
+### S1-<two-or-three-words>: <name>
+- **Goal:** <one sentence of at most 40 words: a behaviour, not a task>
+- **Constraints:** <the rules of this slice only, with the lines of its packs; or none>
+- **Out of scope:** <list, or none>
+- **Touches:** <files or areas; each file that the slice adds as `path` (new)>
 - **Depends on:** <slice ids, or none>
-- **Packs:** <matched packs from slices and the repo profile, or none>
-- **Claims:** <each design claim the slice relies on, with its source: `file:symbol`, a test, or a probe's output. A claim about every reader, caller or copy lists them, with the grep that found them; one AC test per item.>
+- **Packs:** <packs that match, or none>
+- **Claims:** <each fact that the design needs, with its source: `file:symbol`, a test or the output of a probe>
 - **Acceptance:**
-  - AC1: `<command>` -> <expected result>
-  - AC2: `<command>` -> <expected result>
-  - AC3: <what only the user can judge> -> pending user
-- **Ends in:** <a PR against <base> | a local change | no code>
-- **Linear:** <ticket ID | none>
-- **Merge:** manual | auto (only with a PR; manual unless the user says auto)
-
-## Waves
-
-| Wave | Slices | Isolation |
-|---|---|---|
-| 1 | S1, S2 | none |
-| 2 | S3 | none |
+  - AC1: `<command that names its test files>` -> pass
+  - AC2: `<search>` -> no output: <why>
+  - AC3 (paid): `<command that costs money>` -> pass
+  - AC4: <what only the user can judge> -> pending user
+- **Ends in:** <a PR against <base> | a branch | no code>
+- **Linear:** <ticket, or none>
+- **Merge:** <manual | auto, only when the user says so>

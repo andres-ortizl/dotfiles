@@ -16,7 +16,7 @@ what changed since the reviewer's comment.
 
 ```
 S=~/.claude/skills/pr-tour/scripts
-T=<workdir for this PR>                      # e.g. ~/.artifacts/<repo>/<epic>/tour
+T=<workdir for this PR>                      # e.g. ~/.artifacts/<repo>/<theme>/tour
 python3 $S/hunks.py <worktree> <base-sha> <head-sha> $T/hunks.json   # prints the hunk index
 python3 $S/tests_index.py $T/hunks.json                            # tests added per hunk
 python3 $S/show.py $T/hunks.json app/snapshot.py > $T/snapshot.diff  # read the diff per file

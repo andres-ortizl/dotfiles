@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="atelier">
+  <g fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="butt" stroke-linejoin="miter">
+    <path d="M6 60V30A24 24 0 0 1 30 6H60"/>
+    <path d="M14 60V30A16 16 0 0 1 30 14H60"/>
+    <path d="M22 60V30A8 8 0 0 1 30 22H60"/>
+    <path d="M30 60V30H60"/>
+  </g>
+</svg>

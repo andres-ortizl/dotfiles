@@ -5,7 +5,7 @@
 - Before you edit a file in a new directory, read the rule files for that path, as `~/code/dotfiles/config/claude/profiles/anyformat/rule-files.md` lists them. Greptile enforces them as must-fix.
 - Run tests where they can run, and choose what to run per change:
   - Where: domain, libs, engine and api run on the host: `cd anyformat/<pkg> && uv run pytest <path>`. Core runs on the host for tests that touch no S3, database or broker; run the rest of core, and its whole suite, in the container: the `make test-core` target's `compose up` once, then `docker compose run --rm --no-deps anyformat-core pytest <path>`. Backend always runs in the container (every test needs Postgres). A host run that fails with `InvalidAccessKeyId`, an S3 403 or a refused connection ran in the wrong place, not on broken code: rerun it in the container.
-  - Scope: the narrowest path that proves the change while you iterate; the package's whole suite (its `make test-*` target, CONTRIBUTING.md -> Running Tests) before you report.
+  - Scope: the narrowest path that proves the change. The package's whole suite (its `make test-*` target, CONTRIBUTING.md -> Running Tests) runs once before the PR, not in each slice.
   - Markers (core `pytest.ini`): `llm` and `vlm` call the real model through the LLM proxy. They need the VPN, cost money, can be flaky, and CI never runs them. `slow` loads OCR models. `huge` costs dollars per run.
   - Choose: deselect `llm` by default. Run the `llm` tests of the touched path when the change alters what the model sees or returns (a prompt, a schema, the parsing of an answer), and report what they showed. Ask before `huge` or a whole `llm` suite.
   - Failure symptoms and their fixes: `docs/memory/testing.md`.
