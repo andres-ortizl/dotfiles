@@ -24,12 +24,12 @@ def gh(tmp_path: Path, monkeypatch):
 
 
 @pytest.fixture
-def slices(monkeypatch, capsys):
+def slices(monkeypatch, capfd):
     def run(*arguments: str) -> tuple[int, str, str]:
         monkeypatch.setattr("sys.argv", ["slices", *arguments])
         with pytest.raises(SystemExit) as stop:
             main()
-        out, err = capsys.readouterr()
+        out, err = capfd.readouterr()
         # Python prints a text code on stderr and exits 1; pytest catches it before that.
         code = stop.value.code
         return (1, out, err + code) if isinstance(code, str) else (code or 0, out, err)
@@ -104,6 +104,21 @@ def test_a_usage_error_is_one_line_that_names_the_command(slices, arguments, hin
     code, _, err = slices(*arguments)
     assert code == 1 and err.startswith("slices: ")
     assert err.endswith(f"see `{hint}`") and "\n" not in err
+
+
+def test_wait_gives_up_at_the_timeout(gh, slices):
+    gh(OPEN)
+    code, _, err = slices("status", "--wait", "--timeout", "0", "o/r#1")
+    assert code == 1 and "timed out after 0s" in err
+
+
+def test_run_at_sha_exits_with_the_code_of_pytest(project, slices):
+    arguments = ("--", "-q", "-p", "no:cacheprovider")
+    code, out, _ = slices("run-at-sha", str(project.root), project.parent, *arguments)
+    assert code == 1 and "3 failed" in out
+    assert f"run-at-sha: {project.root}/flat -> " in out
+    code, out, _ = slices("run-at-sha", str(project.root), project.head, *arguments)
+    assert code == 0 and "3 passed" in out
 
 
 def test_help(slices):

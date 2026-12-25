@@ -105,7 +105,9 @@ def run_at_sha(
 def main() -> None:
     """Every failure is one line on stderr, because an agent reads it."""
     try:
-        code = app(sys.argv[1:] or ["--help"], standalone_mode=False)
+        code = app(
+            sys.argv[1:] or ["--help"], prog_name="slices", standalone_mode=False
+        )
     except TyperException as error:
         message = " ".join(error.format_message().split()).rstrip(".")
         context = getattr(error, "ctx", None)

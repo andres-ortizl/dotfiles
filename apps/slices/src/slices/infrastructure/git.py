@@ -36,24 +36,31 @@ class GitRepository:
 
     @contextmanager
     def detached_worktree(self, worktree: Path, sha: str) -> Generator[Path]:
+        top = Path(git("rev-parse", "--show-toplevel", cwd=worktree))
         common = git(
             "rev-parse", "--path-format=absolute", "--git-common-dir", cwd=worktree
         )
         name = f"run-at-sha-{sha[:10]}"
         path = Path(common).parent / ".claude" / "worktrees" / name
         remove = f"git worktree remove --force {path}"
-        if path.exists():
-            raise SlicesError(f"{path} exists; remove it with `{remove}`")
+        path.parent.mkdir(parents=True, exist_ok=True)
         try:
-            # A failing post-checkout hook leaves the folder behind.
+            # Making the folder claims it: a parallel run at the same commit stops here.
+            path.mkdir()
+        except FileExistsError:
+            raise SlicesError(f"{path} exists; remove it with `{remove}`") from None
+        try:
             git("worktree", "add", "--detach", str(path), sha, cwd=worktree)
-            yield path
+            yield path / worktree.relative_to(top)
         finally:
             try:
-                if path.exists():
-                    git("worktree", "remove", "--force", str(path), cwd=worktree)
+                git("worktree", "remove", "--force", str(path), cwd=worktree)
             except SlicesError:
-                # The result of the tests matters more than the folder they leave.
-                print(
-                    f"slices: could not remove {path}; run `{remove}`", file=sys.stderr
-                )
+                self.discard_empty(path, remove)
+
+    def discard_empty(self, path: Path, remove: str) -> None:
+        """Git does not know the folder when `worktree add` failed early; the result of the tests matters more."""
+        try:
+            path.rmdir()
+        except OSError:
+            print(f"slices: could not remove {path}; run `{remove}`", file=sys.stderr)

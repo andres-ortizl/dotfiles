@@ -24,7 +24,7 @@ class UvEnvironment:
                 search.append(other)
                 report(f"{package} -> {other}")
             else:
-                report(f"{package} -> (missing in {source.name}, left out)")
+                report(f"{package} -> (missing at that commit, left out)")
         # -S and -P keep the worktree's own .pth entries and its cwd off sys.path. An inherited
         # PYTHONPATH could bring the worktree's code back, so it is replaced.
         done = subprocess.run(

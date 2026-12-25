@@ -4,6 +4,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 
 import pytest
+from project import Project
 
 from slices.domain.pull_request import (
     BotReview,
@@ -73,3 +74,8 @@ class MemoryHost:
 @pytest.fixture(autouse=True)
 def no_color(monkeypatch):
     monkeypatch.delenv("NO_COLOR", raising=False)
+
+
+@pytest.fixture(scope="session")
+def project(tmp_path_factory) -> Project:
+    return Project(tmp_path_factory.mktemp("project").resolve() / "repo")

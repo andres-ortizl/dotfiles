@@ -39,7 +39,7 @@ class Repository(Protocol):
     def detached_worktree(
         self, worktree: Path, sha: str
     ) -> AbstractContextManager[Path]:
-        """A second worktree at `sha` that is removed on exit."""
+        """The same folder as `worktree`, in a second checkout at `sha` that is removed on exit."""
         ...
 
 

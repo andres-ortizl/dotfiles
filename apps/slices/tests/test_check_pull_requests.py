@@ -2,7 +2,7 @@ import pytest
 from conftest import FAILED, RUNNING, MemoryHost, pull_request, ref
 
 from slices.domain.errors import SlicesError
-from slices.domain.pull_request import State
+from slices.domain.pull_request import Mergeable, State
 from slices.usecases.check_pull_requests import (
     check_pull_requests,
     wait_for_pull_requests,
@@ -115,8 +115,12 @@ def wait(host: MemoryHost, clock: Clock):
     )
 
 
-def test_waiting_ends_when_ci_answers():
-    pending = [pull_request(checks=(RUNNING,))]
+@pytest.mark.parametrize(
+    "unanswered",
+    [{"checks": (RUNNING,)}, {"review": None}, {"mergeable": Mergeable.UNKNOWN}],
+)
+def test_waiting_ends_when_every_answer_is_in(unanswered):
+    pending = [pull_request(**unanswered)]
     host = MemoryHost(pending, then=[pending, [pull_request()]])
     clock = Clock(host)
     assert wait(host, clock)[0].ready

@@ -47,7 +47,7 @@ def threads(*authors: str, resolved: bool = False, after: str | None = None) -> 
 class Gh:
     """Answers a command by the first key it contains; an exception is raised."""
 
-    def __init__(self, **changed) -> None:
+    def __init__(self) -> None:
         self.slept: list[float] = []
         self.answers = {
             "--json mergeable": {"mergeable": "MERGEABLE"},
@@ -196,7 +196,7 @@ def test_the_parent_is_an_open_pr_before_a_closed_one(gh):
         {"number": 2, "state": "OPEN"},
     )
     host = GitHub(gh)
-    gh.answers = {"pr list": [closed, still_open]}
+    gh.answers = {"pr list --repo o/r --head b ": [closed, still_open]}
     parent = host.parent_from("o/r", "b")
     assert parent and (parent.ref, parent.state) == (ref(2), State.OPEN)
     gh.answers = {"pr list": [closed]}
