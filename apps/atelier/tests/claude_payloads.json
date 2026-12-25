@@ -1,0 +1,261 @@
+{
+  "agent_stop": {
+    "agent_id": "agent1",
+    "agent_transcript_path": "TRANSCRIPT",
+    "agent_type": "coder",
+    "background_tasks": [],
+    "cwd": "/home/dev/repo",
+    "effort": {
+      "level": "medium"
+    },
+    "hook_event_name": "SubagentStop",
+    "last_assistant_message": "Done.",
+    "model": "claude-haiku-5-5",
+    "permission_mode": "bypassPermissions",
+    "prompt_id": "prompt-1",
+    "session_id": "session-1",
+    "stop_hook_active": false,
+    "transcript_path": "/home/dev/.claude/projects/repo/session-1.jsonl"
+  },
+  "background": {
+    "agent_id": "agent1",
+    "agent_type": "coder",
+    "cwd": "/home/dev/repo",
+    "duration_ms": 3,
+    "effort": {
+      "level": "medium"
+    },
+    "hook_event_name": "PostToolUse",
+    "model": "claude-haiku-5-5",
+    "permission_mode": "bypassPermissions",
+    "prompt_id": "prompt-1",
+    "session_id": "session-1",
+    "tool_input": {
+      "command": "sleep 3; echo bgdone; exit 4",
+      "run_in_background": true
+    },
+    "tool_name": "Bash",
+    "tool_response": {
+      "backgroundEndsWithFinalResponse": true,
+      "backgroundOutputPath": "OUTPUT",
+      "backgroundTaskId": "bfiw7o4iy",
+      "interrupted": false,
+      "isImage": false,
+      "noOutputExpected": false,
+      "stderr": "",
+      "stdout": ""
+    },
+    "tool_use_id": "toolu_background",
+    "transcript_path": "/home/dev/.claude/projects/repo/session-1.jsonl"
+  },
+  "before_the_command": {
+    "agent_id": "agent1",
+    "agent_type": "coder",
+    "cwd": "/home/dev/repo",
+    "effort": {
+      "level": "medium"
+    },
+    "hook_event_name": "PreToolUse",
+    "model": "claude-haiku-5-5",
+    "permission_mode": "bypassPermissions",
+    "prompt_id": "prompt-1",
+    "session_id": "session-1",
+    "tool_input": {
+      "command": "echo ok; echo err >&2"
+    },
+    "tool_name": "Bash",
+    "tool_use_id": "toolu_before_the_command",
+    "transcript_path": "/home/dev/.claude/projects/repo/session-1.jsonl"
+  },
+  "failure": {
+    "agent_id": "agent1",
+    "agent_type": "coder",
+    "cwd": "/home/dev/repo",
+    "duration_ms": 23,
+    "effort": {
+      "level": "medium"
+    },
+    "error": "Exit code 3\nbefore\nproblem",
+    "hook_event_name": "PostToolUseFailure",
+    "is_interrupt": false,
+    "model": "claude-haiku-5-5",
+    "permission_mode": "bypassPermissions",
+    "prompt_id": "prompt-1",
+    "session_id": "session-1",
+    "tool_input": {
+      "command": "bash -c 'echo before; echo problem >&2; exit 3'"
+    },
+    "tool_name": "Bash",
+    "tool_use_id": "toolu_failure",
+    "transcript_path": "/home/dev/.claude/projects/repo/session-1.jsonl"
+  },
+  "long_output": {
+    "agent_id": "agent1",
+    "agent_type": "coder",
+    "cwd": "/home/dev/repo",
+    "duration_ms": 21,
+    "effort": {
+      "level": "medium"
+    },
+    "hook_event_name": "PostToolUse",
+    "model": "claude-haiku-5-5",
+    "permission_mode": "bypassPermissions",
+    "prompt_id": "prompt-1",
+    "session_id": "session-1",
+    "tool_input": {
+      "command": "seq 1 40000"
+    },
+    "tool_name": "Bash",
+    "tool_response": {
+      "interrupted": false,
+      "isImage": false,
+      "noOutputExpected": false,
+      "persistedOutputPath": "OUTPUT",
+      "persistedOutputSize": 228894,
+      "stderr": "",
+      "stdout": "1\n2\n3\n4\n5\n6\n"
+    },
+    "tool_use_id": "toolu_long_output",
+    "transcript_path": "/home/dev/.claude/projects/repo/session-1.jsonl"
+  },
+  "no_match": {
+    "agent_id": "agent1",
+    "agent_type": "coder",
+    "cwd": "/home/dev/repo",
+    "duration_ms": 24,
+    "effort": {
+      "level": "medium"
+    },
+    "hook_event_name": "PostToolUse",
+    "model": "claude-haiku-5-5",
+    "permission_mode": "bypassPermissions",
+    "prompt_id": "prompt-1",
+    "session_id": "session-1",
+    "tool_input": {
+      "command": "grep zzz /etc/hosts"
+    },
+    "tool_name": "Bash",
+    "tool_response": {
+      "exitMeaning": "no_match",
+      "interrupted": false,
+      "isImage": false,
+      "noOutputExpected": false,
+      "returnCodeInterpretation": "No matches found",
+      "stderr": "",
+      "stdout": ""
+    },
+    "tool_use_id": "toolu_no_match",
+    "transcript_path": "/home/dev/.claude/projects/repo/session-1.jsonl"
+  },
+  "of_the_main_agent": {
+    "cwd": "/home/dev/repo",
+    "duration_ms": 13,
+    "effort": {
+      "level": "medium"
+    },
+    "hook_event_name": "PostToolUse",
+    "model": "claude-haiku-5-5",
+    "permission_mode": "bypassPermissions",
+    "prompt_id": "prompt-1",
+    "session_id": "session-1",
+    "tool_input": {
+      "command": "echo main",
+      "description": "Echo main"
+    },
+    "tool_name": "Bash",
+    "tool_response": {
+      "interrupted": false,
+      "isImage": false,
+      "noOutputExpected": false,
+      "stderr": "",
+      "stdout": "main"
+    },
+    "tool_use_id": "toolu_of_the_main_agent",
+    "transcript_path": "/home/dev/.claude/projects/repo/session-1.jsonl"
+  },
+  "other_tool": {
+    "agent_id": "agent1",
+    "cwd": "/home/dev/repo",
+    "duration_ms": 1,
+    "effort": {
+      "level": "medium"
+    },
+    "hook_event_name": "PostToolUse",
+    "model": "claude-haiku-5-5",
+    "permission_mode": "bypassPermissions",
+    "prompt_id": "prompt-1",
+    "session_id": "session-1",
+    "tool_input": {
+      "file_path": "/home/dev/repo/README.md"
+    },
+    "tool_name": "Read",
+    "tool_response": {
+      "file": {
+        "content": "hello",
+        "filePath": "/home/dev/repo/README.md"
+      },
+      "type": "text"
+    },
+    "tool_use_id": "toolu_other_tool",
+    "transcript_path": "/home/dev/.claude/projects/repo/session-1.jsonl"
+  },
+  "success": {
+    "agent_id": "agent1",
+    "agent_type": "coder",
+    "cwd": "/home/dev/repo",
+    "duration_ms": 80,
+    "effort": {
+      "level": "medium"
+    },
+    "hook_event_name": "PostToolUse",
+    "model": "claude-haiku-5-5",
+    "permission_mode": "bypassPermissions",
+    "prompt_id": "prompt-1",
+    "session_id": "session-1",
+    "tool_input": {
+      "command": "echo ok; echo err >&2"
+    },
+    "tool_name": "Bash",
+    "tool_response": {
+      "interrupted": false,
+      "isImage": false,
+      "noOutputExpected": false,
+      "stderr": "",
+      "stdout": "ok\nerr"
+    },
+    "tool_use_id": "toolu_success",
+    "transcript_path": "/home/dev/.claude/projects/repo/session-1.jsonl"
+  },
+  "timed_out_to_background": {
+    "agent_id": "agent1",
+    "agent_type": "coder",
+    "cwd": "/home/dev/repo",
+    "duration_ms": 2008,
+    "effort": {
+      "level": "medium"
+    },
+    "hook_event_name": "PostToolUse",
+    "model": "claude-haiku-5-5",
+    "permission_mode": "bypassPermissions",
+    "prompt_id": "prompt-1",
+    "session_id": "session-1",
+    "tool_input": {
+      "command": "sleep 10",
+      "timeout": 2000
+    },
+    "tool_name": "Bash",
+    "tool_response": {
+      "backgroundEndsWithFinalResponse": true,
+      "backgroundOutputPath": "OUTPUT",
+      "backgroundTaskId": "b766f723y",
+      "interrupted": false,
+      "isImage": false,
+      "noOutputExpected": false,
+      "stderr": "",
+      "stdout": "",
+      "timedOutAfterMs": 2000
+    },
+    "tool_use_id": "toolu_timed_out_to_background",
+    "transcript_path": "/home/dev/.claude/projects/repo/session-1.jsonl"
+  }
+}

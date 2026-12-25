@@ -2,11 +2,13 @@
 
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 from project import Project
 
+from slices.domain.events import Actor, Draft, NoteAdded
 from slices.domain.pull_request import (
     BotReview,
     Check,
@@ -17,7 +19,10 @@ from slices.domain.pull_request import (
     PullRequestRef,
     State,
 )
+from slices.domain.redaction import Redactor
+from slices.infrastructure.loop_folder import LoopFolder
 from slices.ports import HostError
+from slices.usecases.record_events import record_events
 
 HEAD = "a" * 40
 GREEN = Check("test", CheckOutcome.GREEN)
@@ -89,3 +94,21 @@ def loop_path(tmp_path: Path) -> Path:
     path.mkdir(parents=True)
     (path / "plan.md").write_text("# Epic\n### S1-first: One\n### S2-second: Two\n")
     return path
+
+
+@pytest.fixture
+def folder(loop_path: Path) -> LoopFolder:
+    return LoopFolder(loop_path, Redactor())
+
+
+@pytest.fixture
+def now() -> datetime:
+    return datetime(2026, 12, 25, 10, 30, tzinfo=UTC)
+
+
+@pytest.fixture
+def note(folder, now):
+    def add(text: str) -> None:
+        record_events([Draft(NoteAdded(text), Actor.MAIN)], folder, lambda: now)
+
+    return add

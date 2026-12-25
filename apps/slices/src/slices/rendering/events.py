@@ -1,7 +1,9 @@
 """An event as one Markdown line."""
 
 from slices.domain.events import (
+    CommandFinished,
     DecisionMade,
+    Event,
     EventData,
     FollowupOpened,
     ItemClosed,
@@ -19,6 +21,15 @@ def entry_line(entry: Entry) -> str:
         closing = entry.closed_by.data
         line += f" [{closing.result} by {entry.closed_by.id}]"
     return single_line(line)
+
+
+def command_line(event: Event) -> str:
+    """A command with the round and the time, which tell two runs of it apart."""
+    time = event.time.astimezone().strftime("%Y-%m-%d %H:%M")
+    who = f"{event.by} round {event.round}"
+    return single_line(
+        f"- {event.id} {time} {event.slice} {who}: {describe(event.data)}"
+    )
 
 
 def single_line(text: str) -> str:
@@ -52,4 +63,10 @@ def describe(data: EventData) -> str:
             return f"closes {data.closes}: {data.result}{details}"
         case NoteAdded():
             return data.text + (f" ({data.evidence})" if data.evidence else "")
+        case CommandFinished():
+            ended = "no exit code" if data.exit is None else f"exit {data.exit}"
+            took = "" if data.seconds is None else f", {data.seconds:.1f} s"
+            place = ", in the background" if data.background else ""
+            lines = f", {data.output_lines} lines" if data.output_lines else ""
+            return f"{ended}{took}{place}{lines}: {data.command}"
     raise NotImplementedError(data.type)

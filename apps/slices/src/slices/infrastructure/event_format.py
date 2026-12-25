@@ -1,8 +1,9 @@
-"""Events as CloudEvents 1.0 JSON; `by` is our one extension attribute."""
+"""Events as CloudEvents 1.0 JSON; `by`, `agent` and `round` are our extension attributes."""
 
 import json
 from collections.abc import Mapping
 from dataclasses import fields
+from functools import cache
 from typing import Any, Literal
 
 from pydantic import (
@@ -24,13 +25,20 @@ class StoredEvent(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     specversion: Literal["1.0"] = "1.0"
-    id: str = Field(pattern=r"^L[1-9][0-9]*$")
+    id: str = Field(pattern=r"^[CL][1-9][0-9]*$")
     type: str = Field(pattern=rf"^{PREFIX}")
     source: str
     subject: str | None = None
     time: AwareDatetime
     by: Actor
+    agent: str | None = None
+    round: int | None = None
     data: dict[str, Any]
+
+
+@cache
+def adapter(shape: type[EventData]) -> TypeAdapter:
+    return TypeAdapter(shape)
 
 
 def data_class(event_type: str) -> type[EventData]:
@@ -48,7 +56,7 @@ def parse_data(event_type: str, values: Mapping[str, Any]) -> EventData:
             f"{event_type} has no field {', '.join(unknown)}; it takes {', '.join(names)}"
         )
     try:
-        return TypeAdapter(shape).validate_python(values)
+        return adapter(shape).validate_python(values)
     except ValidationError as error:
         raise SlicesError(f"{event_type} refused: {problems(error)}") from None
 
@@ -61,7 +69,9 @@ def encode(event: Event, source: str) -> str:
         subject=event.slice,
         time=event.time,
         by=event.by,
-        data=TypeAdapter(type(event.data)).dump_python(event.data, exclude_none=True),
+        agent=event.agent,
+        round=event.round,
+        data=adapter(type(event.data)).dump_python(event.data, exclude_none=True),
     )
     values = stored.model_dump(mode="json", exclude_none=True)
     return json.dumps(values, ensure_ascii=False)
@@ -73,7 +83,17 @@ def decode(line: bytes) -> Event:
     except ValidationError as error:
         raise SlicesError(problems(error)) from None
     data = parse_data(stored.type.removeprefix(PREFIX), stored.data)
-    return Event(stored.id, stored.time, stored.by, stored.subject, data)
+    if not stored.id.startswith(data.id_prefix):
+        raise SlicesError(f"{stored.id} is not an id for {data.type}")
+    return Event(
+        stored.id,
+        stored.time,
+        stored.by,
+        stored.subject,
+        data,
+        stored.agent,
+        stored.round,
+    )
 
 
 def problems(error: ValidationError) -> str:

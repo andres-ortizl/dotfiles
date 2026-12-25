@@ -1,11 +1,16 @@
 """The whole command, with a `gh` that is a shell script."""
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
 from slices.cli import main
+from slices.domain.events import Actor, CommandFinished, Draft
+from slices.domain.redaction import Redactor
+from slices.infrastructure.loop_folder import LoopFolder
+from slices.usecases.record_events import record_events
 
 HEAD = "a" * 40
 
@@ -198,6 +203,44 @@ def test_log_refuses_a_filter_that_can_match_nothing(loop, slices):
     assert "no event L99" in slices("log", loop, "--id", "L99")[2]
 
 
+def test_commands_have_their_own_view(loop, slices):
+    folder = LoopFolder(Path(loop), Redactor())
+    runs = [
+        ("make test", 2, Actor.CODER, 12.34),
+        ("rg nothing", None, Actor.REVIEWER, None),
+    ]
+    drafts = [
+        Draft(CommandFinished(command, "/r", 3, code, seconds), by, "S1", "a1", 2)
+        for command, code, by, seconds in runs
+    ]
+    drafts.append(Draft(CommandFinished("ls", "/r", 0, 0), Actor.CODER, "S2", "a2", 1))
+    record_events(drafts, folder, lambda: datetime(2026, 12, 25, 12, tzinfo=UTC))
+
+    lines = slices("commands", loop, "--slice", "S1")[1].splitlines()
+    assert [line.partition("S1-first ")[2] for line in lines] == [
+        "coder round 2: exit 2, 12.3 s, 3 lines: make test",
+        "reviewer round 2: no exit code, 3 lines: rg nothing",
+    ]
+    for filters, ids in (
+        (["--failed"], ["C1", "C2"]),
+        (["--by", "coder"], ["C1", "C3"]),
+        (["--text", "ls"], ["C3"]),
+    ):
+        _, out, _ = slices("commands", loop, "--json", *filters)
+        assert [json.loads(line)["id"] for line in out.splitlines()] == ids
+
+    assert "command.finished" not in slices("log", loop)[1]
+    assert "- C1 " in slices("log", loop, "--id", "C1")[1]
+    assert slices("log", loop, "--type", "command.finished")[1].count("\n") == 3
+
+
+def test_nobody_records_a_command_by_hand(loop, slices):
+    fields = ("command=true", "cwd=/r", "output_lines=0", "exit=0")
+    code, _, err = slices("record", loop, "command.finished", "--slice", "S1", *fields)
+    assert code == 1 and "by a hook" in err
+    assert "command.finished" not in slices("record", "--help")[1]
+
+
 def test_record_help_lists_the_types_with_their_fields(slices):
     out = slices("record", "--help")[1]
     assert "decision.made: chosen [over] [why] [revert] [revises]" in out
@@ -206,6 +249,6 @@ def test_record_help_lists_the_types_with_their_fields(slices):
 
 def test_help(slices):
     assert "run-at-sha" in slices()[1]
-    for command in ("record", "log", "status", "run-at-sha"):
+    for command in ("record", "log", "commands", "status", "run-at-sha"):
         code, out, _ = slices(command, "--help")
         assert code == 0 and out.count("Example:") == 1

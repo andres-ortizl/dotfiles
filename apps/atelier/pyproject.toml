@@ -1,0 +1,29 @@
+[project]
+name = "atelier"
+version = "0.1.0"
+description = "The roles of the agents and one adapter per harness; it knows nothing about loops"
+requires-python = ">=3.14,<3.15"
+dependencies = []
+
+[build-system]
+requires = ["uv_build>=0.13.7,<0.14"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9",
+    "ruff",
+    "ty>=1.5.0",
+]
+
+[tool.ruff]
+# The repository's pre-commit ruff cannot parse syntax that is new in Python 3.14.
+target-version = "py313"
+
+[tool.ruff.lint]
+extend-select = ["B", "I", "PT017", "RUF006", "UP"]
+
+[tool.pytest]
+minversion = "9.0"
+addopts = ["-ra", "--strict-config", "--strict-markers"]
+testpaths = ["tests"]

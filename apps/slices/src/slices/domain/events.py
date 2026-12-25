@@ -39,6 +39,7 @@ class Result(StrEnum):
 @dataclass(frozen=True)
 class EventData:
     type: ClassVar[str]
+    id_prefix: ClassVar[str] = "L"
 
     def __post_init__(self) -> None:
         for field in fields(self):
@@ -104,10 +105,28 @@ class NoteAdded(EventData):
     evidence: str | None = None
 
 
-EVENT_TYPES: dict[str, type[EventData]] = {
+@dataclass(frozen=True)
+class CommandFinished(EventData):
+    """A shell command of an agent; `exit` is None when nobody knows how it ended.
+
+    Its output is in the loop, under the id of the event, unless `output_lines` is 0.
+    """
+
+    type = "command.finished"
+    id_prefix = "C"
+    command: str
+    cwd: str
+    output_lines: int
+    exit: int | None = None
+    seconds: float | None = None
+    background: bool = False
+
+
+BY_HAND: dict[str, type[EventData]] = {
     data.type: data
     for data in (DecisionMade, NoticeRaised, FollowupOpened, ItemClosed, NoteAdded)
 }
+EVENT_TYPES = BY_HAND | {CommandFinished.type: CommandFinished}
 
 
 @dataclass(frozen=True)
@@ -117,6 +136,8 @@ class Draft:
     data: EventData
     by: Actor
     slice: str | None = None
+    agent: str | None = None
+    round: int | None = None
 
 
 @dataclass(frozen=True)
@@ -126,6 +147,8 @@ class Event:
     by: Actor
     slice: str | None
     data: EventData
+    agent: str | None = None
+    round: int | None = None
 
     @property
     def type(self) -> str:

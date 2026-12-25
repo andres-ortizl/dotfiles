@@ -1,6 +1,7 @@
 import fcntl
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
+from dataclasses import replace
 from io import FileIO
 from pathlib import Path
 
@@ -8,16 +9,21 @@ from slices.domain.errors import SlicesError
 from slices.domain.events import Event
 from slices.domain.loop import Loop
 from slices.domain.plan import Plan, parse_plan
+from slices.domain.redaction import Redactor
 from slices.infrastructure.event_format import decode, encode
 
 
 class LoopFolder:
-    """A loop in `<repository>/loops/<name>/`: the plan in `plan.md`, the facts in `events.jsonl`."""
+    """A loop in `<repository>/loops/<name>/`: the plan in `plan.md`, the facts in `events.jsonl`.
 
-    def __init__(self, path: Path) -> None:
+    It is the only writer of a loop, so it is where the secrets are taken out.
+    """
+
+    def __init__(self, path: Path, redactor: Redactor) -> None:
         if not (path / "plan.md").is_file():
             raise SlicesError(f"no loop at {path}: it has no plan.md")
         self.path = path.resolve()
+        self.redactor = redactor
         self.log = self.path / "events.jsonl"
         self.source = f"/{self.path.parents[1].name}/loops/{self.path.name}"
 
@@ -31,7 +37,11 @@ class LoopFolder:
         with self.locked("a+", fcntl.LOCK_EX) as log:
             log.seek(0)
             before = log.readall()
-            events = change(Loop(self.plan(), self.parse(before)))
+            loop = Loop(self.plan(), self.parse(before))
+            events = [
+                replace(event, data=self.redactor.data(event.data))
+                for event in change(loop)
+            ]
             lines = "".join(f"{encode(event, self.source)}\n" for event in events)
             try:
                 write_all(log, lines.encode())
@@ -40,6 +50,11 @@ class LoopFolder:
                 log.truncate(len(before))
                 raise
         return events
+
+    def save_output(self, event_id: str, output: str) -> None:
+        path = self.path / "outputs" / f"{event_id}.txt"
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(self.redactor.text(output), encoding="utf-8")
 
     @contextmanager
     def locked(self, mode: str, lock: int) -> Generator[FileIO]:

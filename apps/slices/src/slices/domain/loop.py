@@ -41,11 +41,19 @@ class Loop:
                 self.check_decision(decision, draft.by)
             case ItemClosed() as closing:
                 slice_id = self.check_closing(closing).slice
-        return Event(self.next_id(), time, draft.by, slice_id, draft.data)
+        return Event(
+            self.next_id(draft.data.id_prefix),
+            time,
+            draft.by,
+            slice_id,
+            draft.data,
+            draft.agent,
+            draft.round,
+        )
 
-    def next_id(self) -> str:
-        last = max((int(event.id[1:]) for event in self.events), default=0)
-        return f"L{last + 1}"
+    def next_id(self, prefix: str) -> str:
+        numbers = (int(e.id[1:]) for e in self.events if e.id.startswith(prefix))
+        return f"{prefix}{max(numbers, default=0) + 1}"
 
     def find(self, event_id: str) -> Event:
         for event in self.events:

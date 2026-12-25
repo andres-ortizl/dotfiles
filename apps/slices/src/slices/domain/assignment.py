@@ -1,0 +1,34 @@
+"""Which work an agent has. `slices assignment` prints it as the first line of its text."""
+
+import re
+from dataclasses import dataclass
+
+from slices.domain.events import Actor
+
+LINE = re.compile(
+    r"^Assignment: (?P<slice>\S+), (?P<role>coder|reviewer|explorer), round (?P<round>\d+), loop (?P<loop>/.*)$",
+    re.MULTILINE,
+)
+
+
+@dataclass(frozen=True)
+class Assignment:
+    loop: str
+    slice: str
+    role: Actor
+    round: int
+
+
+def assignment_line(assignment: Assignment) -> str:
+    return (
+        f"Assignment: {assignment.slice}, {assignment.role}, "
+        f"round {assignment.round}, loop {assignment.loop}"
+    )
+
+
+def find_assignment(text: str) -> Assignment | None:
+    if found := LINE.search(text):
+        return Assignment(
+            found["loop"], found["slice"], Actor(found["role"]), int(found["round"])
+        )
+    return None

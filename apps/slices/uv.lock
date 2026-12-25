@@ -21,6 +21,20 @@ wheels = [
 ]
 
 [[package]]
+name = "atelier"
+version = "0.1.0"
+source = { editable = "../atelier" }
+
+[package.metadata]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "pytest", specifier = ">=9" },
+    { name = "ruff" },
+    { name = "ty", specifier = ">=1.5.0" },
+]
+
+[[package]]
 name = "colorama"
 version = "0.4.6"
 source = { registry = "https://pypi.org/simple" }
@@ -211,6 +225,7 @@ name = "slices"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "atelier" },
     { name = "pydantic" },
     { name = "rich" },
     { name = "typer" },
@@ -225,6 +240,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "atelier", editable = "../atelier" },
     { name = "pydantic", specifier = ">=2,<3" },
     { name = "rich", specifier = ">=13,<16" },
     { name = "typer", specifier = ">=0.29,<1" },

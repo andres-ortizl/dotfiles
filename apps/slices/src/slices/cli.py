@@ -1,4 +1,5 @@
 import json
+import os
 import sys
 from collections.abc import Iterable
 from dataclasses import MISSING, fields
@@ -10,20 +11,21 @@ import typer
 from typer.exceptions import TyperException
 
 from slices.domain.errors import SlicesError
-from slices.domain.events import EVENT_TYPES, Actor, Draft
+from slices.domain.events import BY_HAND, Actor, Draft
 from slices.domain.pull_request import parse_reference
+from slices.domain.redaction import Redactor, known_secrets
 from slices.infrastructure.event_format import data_class, encode, parse_data
 from slices.infrastructure.git import GitRepository
 from slices.infrastructure.github import GitHub
 from slices.infrastructure.loop_folder import LoopFolder
 from slices.infrastructure.python_environment import UvEnvironment
-from slices.rendering.events import entry_line
+from slices.rendering.events import command_line, entry_line
 from slices.rendering.pull_requests import assessment_json, print_assessments
 from slices.usecases.check_pull_requests import (
     check_pull_requests,
     wait_for_pull_requests,
 )
-from slices.usecases.queries import Entry, search_events
+from slices.usecases.queries import Entry, search_commands, search_events
 from slices.usecases.record_events import record_events
 from slices.usecases.run_tests_at_commit import run_tests_at_commit
 
@@ -41,10 +43,14 @@ app = typer.Typer(
 LoopArgument = Annotated[Path, typer.Argument(help="The loop folder")]
 
 
+def open_loop(path: Path) -> LoopFolder:
+    return LoopFolder(path, Redactor(known_secrets(os.environ)))
+
+
 def event_types_help() -> str:
     """The types and fields that `record` takes; brackets mark what may be left out."""
     lines = []
-    for name, shape in EVENT_TYPES.items():
+    for name, shape in BY_HAND.items():
         words = [
             field.name if field.default is MISSING else f"[{field.name}]"
             for field in fields(shape)
@@ -84,13 +90,15 @@ def record(
     ] = None,
     by: Annotated[Actor, typer.Option("--by", help="Who states the fact")] = Actor.MAIN,
 ) -> None:
+    if data_class(event_type).type not in BY_HAND:
+        raise SlicesError(f"{event_type} is recorded by a hook, never by hand")
     data = parse_data(event_type, parse_fields(items))
     if event_type == "item.closed" and slice_name:
         raise SlicesError("item.closed takes the slice of what it closes; drop --slice")
     if event_type != "item.closed" and not slice_name:
         raise SlicesError("--slice is required; use `plan` for the whole loop")
     draft = Draft(data, by, None if slice_name == "plan" else slice_name)
-    (event,) = record_events([draft], LoopFolder(loop), lambda: datetime.now(UTC))
+    (event,) = record_events([draft], open_loop(loop), lambda: datetime.now(UTC))
     print(entry_line(Entry(event, None)))
 
 
@@ -119,10 +127,10 @@ def log(
         bool, typer.Option("--json", help="Print the events as JSON, one per line")
     ] = False,
 ) -> None:
-    """Print the events of a loop, oldest first."""
+    """Print the events of a loop, oldest first, without the commands: `slices commands` has them."""
     if event_type:
         data_class(event_type)
-    folder = LoopFolder(loop)
+    folder = open_loop(loop)
     entries = search_events(
         folder.load(),
         event_id=event_id,
@@ -133,6 +141,37 @@ def log(
     )
     for entry in entries:
         print(encode(entry.event, folder.source) if as_json else entry_line(entry))
+
+
+@app.command(epilog="Example: slices commands <loop> --slice S3 --failed")
+def commands(
+    loop: LoopArgument,
+    slice_name: Annotated[
+        str | None, typer.Option("--slice", help="Only this slice (id or number)")
+    ] = None,
+    by: Annotated[
+        Actor | None, typer.Option("--by", help="Only the agents with this role")
+    ] = None,
+    text: Annotated[
+        str | None, typer.Option("--text", help="Only commands that contain this text")
+    ] = None,
+    failed: Annotated[
+        bool, typer.Option("--failed", help="Only an exit code that is not 0, or none")
+    ] = False,
+    as_json: Annotated[
+        bool, typer.Option("--json", help="Print the events as JSON, one per line")
+    ] = False,
+) -> None:
+    """Print the shell commands that the agents ran, oldest first.
+
+    The output of C12 is in <loop>/outputs/C12.txt. A search that finds nothing also exits 1.
+    """
+    folder = open_loop(loop)
+    found = search_commands(
+        folder.load(), slice_name=slice_name, by=by, text=text, only_failed=failed
+    )
+    for event in found:
+        print(encode(event, folder.source) if as_json else command_line(event))
 
 
 @app.command(epilog="Example: slices status owner/repo#12 owner/repo#13 --check --wait")

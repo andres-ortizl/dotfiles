@@ -5,6 +5,9 @@ from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import Protocol
 
+from atelier.harness import CommandRun
+
+from slices.domain.assignment import Assignment
 from slices.domain.errors import SlicesError
 from slices.domain.events import Event
 from slices.domain.loop import Loop
@@ -67,5 +70,24 @@ class LoopStore(Protocol):
         """Add the events that `change` makes from the loop as it is now.
 
         No other writer gets in between, and when `change` raises nothing is written.
+        Returns them as they were stored, without the secrets.
         """
         ...
+
+    def save_output(self, event_id: str, output: str) -> None:
+        """Keep what a command printed, without the secrets; only `change` may call it."""
+        ...
+
+
+class AgentStore(Protocol):
+    """What we know of the agents that run now."""
+
+    def assign(self, agent: str, assignment: Assignment) -> None: ...
+
+    def assignment_of(self, agent: str) -> Assignment | None: ...
+
+    def keep_running(self, run: CommandRun) -> None: ...
+
+    def running(self, agent: str) -> Sequence[CommandRun]: ...
+
+    def forget_running(self, runs: Sequence[CommandRun]) -> None: ...

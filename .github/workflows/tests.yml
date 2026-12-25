@@ -62,12 +62,16 @@ jobs:
         run: cargo test --workspace --all-targets --all-features --locked
 
   python:
-    name: Python (slices)
+    name: Python (${{ matrix.app }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [atelier, slices]
     defaults:
       run:
-        working-directory: apps/slices
+        working-directory: apps/${{ matrix.app }}
     steps:
       - uses: actions/checkout@v7
         with:

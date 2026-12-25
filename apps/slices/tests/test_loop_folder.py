@@ -11,6 +11,7 @@ from slices.domain.errors import SlicesError
 from slices.domain.events import (
     EVENT_TYPES,
     Actor,
+    CommandFinished,
     DecisionMade,
     Draft,
     Event,
@@ -21,6 +22,7 @@ from slices.domain.events import (
     Result,
     Scope,
 )
+from slices.domain.redaction import Redactor
 from slices.infrastructure.event_format import decode, encode, parse_data
 from slices.infrastructure.loop_folder import LoopFolder
 from slices.usecases.record_events import record_events
@@ -41,17 +43,23 @@ STORED = [
         {"closes": "L1", "result": "dup", "ref": "L2", "why": "c"},
     ),
     (NoteAdded("a", evidence="b"), {"text": "a", "evidence": "b"}),
+    (
+        CommandFinished("a", "/b", 2, exit=1, seconds=0.5, background=True),
+        {
+            "command": "a",
+            "cwd": "/b",
+            "output_lines": 2,
+            "exit": 1,
+            "seconds": 0.5,
+            "background": True,
+        },
+    ),
 ]
 
 SAME_ID = (
     encode(Event("L1", NOW, Actor.MAIN, None, NoteAdded("copy")), "/repo/loops/epic")
     + "\n"
 )
-
-
-@pytest.fixture
-def folder(loop_path: Path) -> LoopFolder:
-    return LoopFolder(loop_path)
 
 
 def note(folder: LoopFolder, text: str):
@@ -61,16 +69,18 @@ def note(folder: LoopFolder, text: str):
 
 @pytest.mark.parametrize(("data", "stored"), STORED)
 def test_the_stored_form_of_each_type(data, stored):
-    event = Event("L3", NOW, Actor.CODER, "S1-first", data)
+    event = Event(f"{data.id_prefix}3", NOW, Actor.CODER, "S1-first", data, "agent1", 2)
     line = encode(event, "/repo/loops/epic")
     assert json.loads(line) == {
         "specversion": "1.0",
-        "id": "L3",
+        "id": f"{data.id_prefix}3",
         "type": f"dev.slices.{data.type}",
         "source": "/repo/loops/epic",
         "subject": "S1-first",
         "time": "2026-12-25T10:30:00Z",
         "by": "coder",
+        "agent": "agent1",
+        "round": 2,
         "data": stored,
     }
     assert decode(line.encode()) == event
@@ -165,7 +175,7 @@ def test_a_file_that_cannot_be_opened_is_named(folder):
 
 def test_a_folder_without_a_plan_is_not_a_loop(tmp_path):
     with pytest.raises(SlicesError, match="has no plan.md"):
-        LoopFolder(tmp_path)
+        LoopFolder(tmp_path, Redactor())
 
 
 def test_a_plan_that_cannot_be_read_is_named(folder):
@@ -193,3 +203,9 @@ def test_twenty_processes_write_at_once(folder):
     assert [event.id for event in events] == [f"L{n}" for n in range(1, 21)]
     texts = {event.data.text for event in events if isinstance(event.data, NoteAdded)}
     assert texts == {f"writer {number}" for number in range(20)}
+
+
+def test_an_id_of_another_kind_is_refused():
+    line = encode(Event("C1", NOW, Actor.MAIN, None, NoteAdded("a")), "/r/loops/e")
+    with pytest.raises(SlicesError, match="C1 is not an id for note.added"):
+        decode(line.encode())
