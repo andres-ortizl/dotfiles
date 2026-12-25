@@ -104,7 +104,7 @@ A role can run in Claude Code, OpenCode or Pi, each with its own model. When the
 
 A role without a model uses the one in `config/agents/models.toml`. `[agents]` in `~/.config/slices/<repo>.toml` sets it for every loop of the repository. A role that nobody names runs in `claude`.
 
-Such a loop runs with `slices run <loop> [SLICE...]`, in the background. It starts the coder and the reviewer of each slice in turn until the slice passes or waits for the user, and runs several slices at once. Without names it takes every slice that can go on. `--base` is the commit that new slices start from.
+Such a loop runs with `slices run <loop> [SLICE...]`, in the background. It starts the coder and the reviewer of each slice in turn until the slice passes or waits for the user, and runs several slices at once. Without names it takes every slice that can go on; name one whose agent died to start it again. `--base` is the commit that new slices start from.
 
 ### Several slices in Claude
 

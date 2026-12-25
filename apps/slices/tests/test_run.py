@@ -1,5 +1,7 @@
 """Agents in turn, with the desk of test_work and agents that hand in what the test says."""
 
+import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -35,6 +37,10 @@ class MemoryRunner:
             self.desk.submit(report, slice=assignment.slice)
         return Outcome(0, "bye", 1)
 
+    def check(self, role: Actor, choice: AgentChoice) -> None:
+        if choice.harness == "missing":
+            raise SlicesError("no harness missing")
+
     def stop(self) -> None:
         self.reports.clear()
 
@@ -65,7 +71,7 @@ def run(desk: Desk, reports: list, *names: str):
             {Actor.CODER: "opencode", Actor.REVIEWER: "claude:opus"},
         ),
     )
-    return runner.ran, said[-1], problems
+    return runner.ran, said[-1] if said else "", problems
 
 
 def test_the_agents_take_turns_until_the_slice_passes(desk):
@@ -93,15 +99,31 @@ def test_an_agent_that_hands_nothing_in_ends_the_run_and_can_be_started_again(de
     ran, _, (problem,) = run(desk, [None], "S1")
     assert len(ran) == 1
     assert "the coder of round 1 ended without a report (exit 0)" in problem
-    run(desk, [DONE, SHIP])
+    with pytest.raises(SlicesError, match="Name a slice to start its agent again"):
+        run(desk, [])
+    run(desk, [DONE, SHIP], "S1")
     assert len(desk.events(AssignmentIssued)) == 2
+
+
+def test_two_runs_do_not_take_the_same_slice(desk):
+    with desk.loops.one_run("S1-first"):
+        ran, _, problems = run(desk, [], "S1")
+    assert (ran, problems) == ([], ["S1-first: another `slices run` works on it"])
+
+
+def test_an_agent_that_cannot_start_stops_the_run_before_any_work(desk):
+    plan = desk.loops.path / "plan.md"
+    plan.write_text(plan.read_text().replace("`pi:openai/gpt:high`", "missing"))
+    with pytest.raises(SlicesError, match="no harness missing"):
+        run(desk, [], "S1")
+    assert desk.events(AssignmentIssued) == []
 
 
 def test_a_slice_that_cannot_start_does_not_stop_the_others(desk):
     plan = desk.loops.path / "plan.md"
     plan.write_text(plan.read_text().replace("check three", "check four"))
     ran, _, problems = run(desk, [DONE, SHIP], "S1", "S2")
-    assert len(ran) == 2
+    assert [line[-5:] for line in ran] == ["/made", "/made"]
     (problem,) = problems
     assert problem.startswith("S2-second: the checks of S2-second are not rehearsed")
 
@@ -129,4 +151,20 @@ def test_the_program_of_a_harness_starts_in_the_shell_of_the_user(
     assert "<Run `slices assignment '/a loop' S1-a --role coder` and do" in output
     assert str(tmp_path) in output and "<--agent>\n<coder>\n<--model>\n<opus>" in output
     with pytest.raises(SlicesError, match="no harness other; there are claude"):
-        runner.run(AgentChoice("other"), work, tmp_path)
+        runner.check(Actor.CODER, AgentChoice("other"))
+    with pytest.raises(SlicesError, match="pi has no role coder"):
+        runner.check(Actor.CODER, AgentChoice("pi"))
+
+
+def test_after_a_stop_no_agent_runs_and_no_other_starts(tmp_path):
+    shell = Bash(Redactor())
+    with ThreadPoolExecutor() as pool:
+        first = pool.submit(shell.run, "sleep 30", tmp_path)
+        while not shell.running:
+            time.sleep(0.005)
+        shell.stop()
+        with pytest.raises(SlicesError, match="was stopped"):
+            first.result(timeout=5)
+    with pytest.raises(SlicesError, match="was stopped"):
+        shell.run("touch started", tmp_path)
+    assert not (tmp_path / "started").exists()

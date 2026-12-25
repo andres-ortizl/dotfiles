@@ -37,9 +37,15 @@ def asks_for_assignment(command: str) -> bool:
     return "assignment" in COMMAND.findall(command)
 
 
-def hands_in(command: str) -> bool:
-    """True when `slices submit` is a command there."""
-    return "submit" in COMMAND.findall(command)
+def hands_in(assignment: Assignment, command: str, output: str) -> bool:
+    """True when `slices submit` took the report of this assignment; the exit code can be the one of `| tail`."""
+    if "submit" not in COMMAND.findall(command):
+        return False
+    done = f"({assignment.role} round {assignment.round})"
+    return any(
+        f" {assignment.slice} {kind} {done}" in output
+        for kind in ("report.submitted", "review.finished", "slice.stopped")
+    )
 
 
 def find_assignment(text: str) -> Assignment | None:

@@ -175,11 +175,13 @@ class Loop:
 
         With each one goes the choice of somebody else that it answers, if it answers one.
         """
+        # A change made for another slice leaves the choice as it was here.
         live = [
             (event, event.data)
             for event in self.events
             if isinstance(event.data, DecisionMade)
             and event.by is Actor.USER
+            and event.slice in (None, slice_id)
             and self.closing_of(event) is None
         ]
         changed: set[str] = set()
@@ -189,7 +191,7 @@ class Loop:
                 data = self.decision(data.revises)
         choices = []
         for event, data in live:
-            if event.id in changed or event.slice not in (None, slice_id):
+            if event.id in changed:
                 continue
             other = self.find(data.revises) if data.revises else None
             answers = other and other.by is not Actor.USER

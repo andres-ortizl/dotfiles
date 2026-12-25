@@ -80,10 +80,23 @@ class GitRepository:
         return git("branch", "--show-current", cwd=worktree) or None
 
     def start_branch(self, worktree: Path, branch: str, base: str) -> None:
-        git("switch", "--no-track", "-c", branch, base, cwd=worktree)
+        make = [] if self.is_unused(worktree, branch, base) else ["--no-track", "-c"]
+        git("switch", *make, branch, *([base] if make else []), cwd=worktree)
+
+    def is_unused(self, worktree: Path, branch: str, base: str) -> bool:
+        """True for a branch without work, from a process that died before it said that it made it."""
+        found = git(
+            "for-each-ref",
+            "--format=%(objectname)",
+            f"refs/heads/{branch}",
+            cwd=worktree,
+        )
+        return found == base
 
     def add_worktree(self, repository: Path, branch: str, base: str) -> Path:
         """With `wt`, which runs the hooks that prepare a worktree of each repository."""
+        if self.is_unused(repository, branch, base):
+            return self.open_worktree(repository, branch)
         made = run(
             ["wt", "switch", "--create", branch, "--base", base]
             + ["--no-cd", "-y", "--format", "json"],

@@ -33,7 +33,7 @@ def record_command(
         agents.keep_running(run, assignment)
     else:
         save([run], assignment, open_loop, clock)
-        release_when_done([run], agents)
+        release_when_done([run], assignment, agents)
 
 
 def record_background_commands(
@@ -59,15 +59,23 @@ def record_background_commands(
             failures.append(error)
             continue
         agents.forget_running([run for run in ended if run.exit is not None])
-        release_when_done(ended, agents)
+        release_when_done(ended, assignment, agents)
     if failures:
         raise failures[0]
 
 
-def release_when_done(runs: Sequence[CommandRun], agents: AgentStore) -> None:
-    """An agent can live longer than its assignment: the main one goes on with other things."""
+def release_when_done(
+    runs: Sequence[CommandRun], assignment: Assignment, agents: AgentStore
+) -> None:
+    """An agent can live longer than its assignment: the main one goes on with other things.
+
+    It can also have the next one already when a `submit` in the background ends.
+    """
     for run in runs:
-        if run.exit == 0 and hands_in(run.command):
+        if (
+            hands_in(assignment, run.command, run.output)
+            and agents.assignment_of(run.agent) == assignment
+        ):
             agents.release(run.agent)
 
 

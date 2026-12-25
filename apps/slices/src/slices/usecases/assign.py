@@ -46,9 +46,11 @@ def assign(
     clock: Callable[[], datetime],
     base: str | None = None,
     here: bool = False,
+    apart: bool = False,
 ) -> Work:
     """Give an agent the next round of a slice, in a worktree that is ready.
 
+    A linked worktree is the place of the slice, unless it must be `apart` from the others.
     The event comes last, so nobody has an assignment without its text.
     """
     with loops.one_assignment():
@@ -65,7 +67,8 @@ def assign(
                 issued = again(loop, slice_id, earlier, top, base, repository)
             else:
                 branch = f"slices/{loops.name}-{slice_id}"
-                issued = prepare(loop, slice_id, top, branch, base, here, repository)
+                stay = here or (repository.is_linked(top) and not apart)
+                issued = prepare(loop, slice_id, top, branch, base, stay, repository)
         submitted = progress.last(ReportSubmitted) if role is Actor.REVIEWER else None
         reviewed = progress.last(ReviewFinished)
         stop = progress.stop if role is Actor.CODER else None
@@ -134,16 +137,16 @@ def prepare(
     top: Path,
     branch: str,
     base: str | None,
-    here: bool,
+    stay: bool,
     repository: Repository,
 ) -> AssignmentIssued:
-    """The worktree that the agent is in; from the main checkout, a new one.
+    """The worktree that the agent is in, or a new one.
 
     Git changes nothing until every reason to refuse is out of the way.
     """
     start = repository.resolve_commit(top, base or "HEAD")
     check_dependencies(loop, slice_id, top, start, repository)
-    if here or repository.is_linked(top):
+    if stay:
         loop.check_worktree(slice_id, str(top))
         if changed := repository.changes(top):
             raise SlicesError(f"{top} has changes without a commit: {listed(changed)}")

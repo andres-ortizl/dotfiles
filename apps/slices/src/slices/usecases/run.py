@@ -35,12 +35,17 @@ def run_slices(names: Sequence[str], run: Run) -> list[str]:
     chosen = [loop.plan.slice_id(name) for name in names] or ready(loop)
     if not chosen:
         raise SlicesError(
-            "no slice can start now; `slices status` says what each waits for"
+            "no slice can start now; `slices status` says what each waits for."
+            " Name a slice to start its agent again"
         )
+    for role in (Actor.CODER, Actor.REVIEWER):
+        run.runner.check(role, choose_agent(role, loop.plan.agents, run.agents))
 
     def one(slice_id: str) -> str | None:
         try:
-            run.report(f"{slice_id}: {run_slice(slice_id, run)}")
+            with run.loops.one_run(slice_id):
+                end = run_slice(slice_id, run, apart=len(chosen) > 1)
+            run.report(f"{slice_id}: {end}")
         except SlicesError as error:
             return f"{slice_id}: {error}"
         return None
@@ -54,9 +59,12 @@ def run_slices(names: Sequence[str], run: Run) -> list[str]:
 
 
 def ready(loop: Loop) -> list[str]:
+    """Not one with an agent that can still be at work."""
     found = []
     for slice_id in loop.plan.slices:
         progress = loop.progress(slice_id)
+        if progress.open_assignment:
+            continue
         role = next_role(progress)
         if role is Actor.CODER:
             try:
@@ -77,7 +85,7 @@ def next_role(progress: Progress) -> Actor | None:
     return Actor.CODER
 
 
-def run_slice(slice_id: str, run: Run) -> str:
+def run_slice(slice_id: str, run: Run, *, apart: bool) -> str:
     """The rounds have a limit, and an agent that hands nothing in ends the run."""
     while True:
         loop = run.loops.load()
@@ -94,6 +102,7 @@ def run_slice(slice_id: str, run: Run) -> str:
             repository=run.repository,
             clock=run.clock,
             base=base,
+            apart=apart,
         )
         start_agent(work, loop.plan.agents, run)
 

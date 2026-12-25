@@ -78,3 +78,5 @@
 
 - shell:
     - [git submodule update --init --recursive, Installing submodules]
+    - [bash apps/atelier/install.sh, Installing atelier and the roles of the agents]
+    - [bash apps/slices/install.sh, Installing slices]

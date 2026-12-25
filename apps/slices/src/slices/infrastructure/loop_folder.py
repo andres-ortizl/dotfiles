@@ -65,6 +65,15 @@ class LoopFolder:
             fcntl.flock(file, fcntl.LOCK_EX)
             yield
 
+    @contextmanager
+    def one_run(self, slice_id: str) -> Generator[None]:
+        with (self.scratch("") / f".run-{slice_id}").open("w") as file:
+            try:
+                fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise SlicesError("another `slices run` works on it") from None
+            yield
+
     def stage_output(self, output: str) -> Path:
         clean = self.redactor.text(output)
         staged = self.outputs / f".{uuid4()}"

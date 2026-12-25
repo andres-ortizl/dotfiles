@@ -1,12 +1,13 @@
 import shlex
 from pathlib import Path
 
-from atelier.programs import PROGRAMS
+from atelier.programs import PROGRAMS, Program
 
 from slices.domain.agents import AgentChoice
 from slices.domain.assignment import Assignment
 from slices.domain.checks import Outcome
 from slices.domain.errors import SlicesError
+from slices.domain.events import Actor
 from slices.infrastructure.shell import Bash
 
 
@@ -20,17 +21,26 @@ class ProgramRunner:
         self.shell = shell
         self.login = login
 
-    def run(self, choice: AgentChoice, assignment: Assignment, folder: Path) -> Outcome:
-        program = PROGRAMS.get(choice.harness)
-        if not program:
+    def check(self, role: Actor, choice: AgentChoice) -> None:
+        program = program_of(choice)
+        path = Path.home() / program.roles / f"{role}.md"
+        if not path.is_file():
             raise SlicesError(
-                f"no harness {choice.harness}; there are {', '.join(PROGRAMS)}"
+                f"{choice.harness} has no role {role}: {path} is not there; run `atelier install`"
             )
+
+    def run(self, choice: AgentChoice, assignment: Assignment, folder: Path) -> Outcome:
         ask = ["slices", "assignment", assignment.loop, assignment.slice]
         prompt = f"Run `{shlex.join([*ask, '--role', assignment.role])}` and do what it prints."
-        command = program.command(assignment.role, choice.model, prompt)
+        command = program_of(choice).command(assignment.role, choice.model, prompt)
         typed = [self.login, "-ic", shlex.join(command)]
         return self.shell.run(shlex.join(typed), folder)
 
     def stop(self) -> None:
         self.shell.stop()
+
+
+def program_of(choice: AgentChoice) -> Program:
+    if program := PROGRAMS.get(choice.harness):
+        return program
+    raise SlicesError(f"no harness {choice.harness}; there are {', '.join(PROGRAMS)}")

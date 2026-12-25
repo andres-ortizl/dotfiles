@@ -11,7 +11,7 @@ from slices.domain.agents import AgentChoice
 from slices.domain.assignment import Assignment
 from slices.domain.checks import Outcome
 from slices.domain.errors import SlicesError
-from slices.domain.events import Event
+from slices.domain.events import Actor, Event
 from slices.domain.loop import Loop
 from slices.domain.plan import Check
 from slices.domain.pull_request import (
@@ -62,7 +62,7 @@ class Repository(Protocol):
     def branch(self, worktree: Path) -> str | None: ...
 
     def start_branch(self, worktree: Path, branch: str, base: str) -> None:
-        """Make the branch at `base` and switch the worktree to it."""
+        """Make the branch at `base`, or take one that is there and has no work, and switch the worktree to it."""
         ...
 
     def add_worktree(self, repository: Path, branch: str, base: str) -> Path:
@@ -93,12 +93,16 @@ class Shell(Protocol):
 
 
 class AgentRunner(Protocol):
+    def check(self, role: Actor, choice: AgentChoice) -> None:
+        """Raise when such an agent cannot start."""
+        ...
+
     def run(self, choice: AgentChoice, assignment: Assignment, folder: Path) -> Outcome:
         """Start an agent on an assignment and wait for its end."""
         ...
 
     def stop(self) -> None:
-        """End every agent that runs now."""
+        """End every agent that runs now, and start no other."""
         ...
 
 
@@ -130,6 +134,10 @@ class LoopStore(Protocol):
 
     def one_assignment(self) -> AbstractContextManager[None]:
         """Nobody else prepares an assignment of this loop meanwhile; `extend` still works."""
+        ...
+
+    def one_run(self, slice_id: str) -> AbstractContextManager[None]:
+        """Refuses when another process runs the agents of this slice."""
         ...
 
     def stage_output(self, output: str) -> Path:

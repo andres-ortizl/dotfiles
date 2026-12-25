@@ -12,11 +12,15 @@ PAYLOADS = json.loads((Path(__file__).parent / "claude_payloads.json").read_text
 claude = HARNESSES["claude"]
 
 
-def notification(task: str, summary: str) -> str:
-    text = (
+def notice(task: str, summary: str) -> str:
+    return (
         f"<task-notification>\n<task-id>{task}</task-id>\n"
         f"<summary>{summary}</summary>\n</task-notification>"
     )
+
+
+def notification(task: str, summary: str) -> str:
+    text = notice(task, summary)
     return json.dumps(
         {"attachment": {"commandMode": "task-notification", "prompt": text}}
     )
@@ -91,7 +95,13 @@ def test_background_commands_end_with_their_agent(tmp_path):
     lines = [
         json.dumps(repeated),
         notification("bfiw7o4iy", failed),
-        notification("b766f723y", completed),
+        json.dumps(
+            {
+                "type": "user",
+                "origin": {"kind": "task-notification", "producer": "session-task"},
+                "message": {"role": "user", "content": notice("b766f723y", completed)},
+            }
+        ),
     ]
     transcript.write_text("\n".join(lines))
     printed = tmp_path / "task.output"

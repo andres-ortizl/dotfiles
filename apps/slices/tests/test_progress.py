@@ -362,6 +362,8 @@ def test_the_choices_of_the_user_are_the_ones_that_still_count(story):
     story.add(ItemClosed(red, Result.VETOED), Actor.USER, slice=None)
     assert choices() == [("blue", None)]
     story.loop = before
+    story.add(DecisionMade("grey", revises=blue), Actor.USER, slice="S2")
+    assert choices() == [("blue", None)]
     story.add(DecisionMade("fine", revises=red), Actor.USER)
     assert choices() == [("fine", "red")]
 

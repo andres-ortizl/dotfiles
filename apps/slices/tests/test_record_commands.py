@@ -271,9 +271,32 @@ def test_the_line_of_an_assignment_can_be_read_back():
     assert find_assignment(f"> {line}") is None
 
 
-@pytest.mark.parametrize(("exit", "kept"), [(0, 1), (1, 2)])
-def test_after_its_report_an_agent_has_no_assignment(hook, exit, kept):
+SUBMIT = "slices submit loop S1 r.json 2>&1 | tail -5"
+TAKEN = "- L4 2026-12-26 S1-first report.submitted (coder round 1): did it"
+
+
+@pytest.mark.parametrize(
+    ("command", "output", "kept"),
+    [
+        (SUBMIT, TAKEN, 1),
+        (SUBMIT, "slices: the report is refused:", 2),
+        ("slices submit --help", "Usage: slices submit", 2),
+        ("slices log loop", TAKEN, 2),
+    ],
+)
+def test_after_its_report_an_agent_has_no_assignment(hook, command, output, kept):
     hook.assign("a")
-    hook.command(CommandRun("a", "slices submit loop S1 r.json", "/r", exit, 1, "x"))
+    hook.command(CommandRun("a", command, "/r", 0, 1, output))
     hook.command(CommandRun("a", "make other", "/r", 0, 1, "x"))
     assert len(hook.events()) == kept
+
+
+def test_a_late_submit_does_not_end_the_next_assignment(hook):
+    hook.assign("a")
+    late = CommandRun("a", SUBMIT, "/r", task="t", running=True)
+    hook.command(late)
+    hook.assign("a", Actor.REVIEWER)
+    ended = replace(late, running=False, exit=0, output=TAKEN)
+    hook.stop("a", lambda running: [ended] if running else [])
+    hook.command(CommandRun("a", "make other", "/r", 0, 1, "x"))
+    assert [event.by for event in hook.events()] == [Actor.CODER, Actor.REVIEWER]

@@ -31,16 +31,12 @@ if [ "$event" = SessionStart ] && [ -n "${CLAUDE_ENV_FILE:-}" ]; then
   esac
 fi
 
-case "$event" in
-  SessionStart) role=main ;;
-  SubagentStart)
-    case "$agent" in
-      explorer) role=explorer ;;
-      coder) role=coder ;;
-      reviewer) role=reviewer ;;
-      *) skip ;;
-    esac
-    ;;
+# `claude --agent coder` is a session with a role.
+case "$event:$agent" in
+  SessionStart:explorer | SubagentStart:explorer) role=explorer ;;
+  SessionStart:coder | SubagentStart:coder) role=coder ;;
+  SessionStart:reviewer | SubagentStart:reviewer) role=reviewer ;;
+  SessionStart:*) role=main ;;
   *) skip ;;
 esac
 

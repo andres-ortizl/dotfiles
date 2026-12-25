@@ -318,7 +318,8 @@ def run_command(
 
     The plan says which harness and model each role has: `**Agents:** coder = pi:openai/gpt:high,
     reviewer = claude:opus`. Without that line, [agents] of ~/.config/slices/<repo>.toml does, and
-    then claude. What each agent printed is in <loop>/scratch/<slice>/.
+    then claude. What each agent printed is in <loop>/scratch/<slice>/. Several slices at once get a
+    worktree each. A slice whose agent died goes on when you name it.
     """
     folder = open_loop(loop)
     problems = run_slices(

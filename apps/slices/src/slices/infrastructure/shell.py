@@ -4,8 +4,10 @@ import subprocess
 import time
 from contextlib import suppress
 from pathlib import Path
+from threading import Lock
 
 from slices.domain.checks import Outcome
+from slices.domain.errors import SlicesError
 from slices.domain.redaction import Redactor
 
 TIMEOUT = 1200
@@ -21,19 +23,24 @@ class Bash:
         self.redactor = redactor
         self.timeout = timeout
         self.running: set[int] = set()
+        self.stopped = False
+        self.lock = Lock()
 
     def run(self, command: str, folder: Path) -> Outcome:
         start = time.monotonic()
         # Its own group, because it can start others and leave them behind.
-        with subprocess.Popen(
-            ["bash", "-o", "pipefail", "-c", command],
-            cwd=folder,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
-        ) as process:
-            self.running.add(process.pid)
+        with self.lock:
+            self.check_stopped()
+            started = subprocess.Popen(
+                ["bash", "-o", "pipefail", "-c", command],
+                cwd=folder,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+            self.running.add(started.pid)
+        with started as process:
             try:
                 output, _ = process.communicate(timeout=self.timeout)
                 exit = process.returncode
@@ -42,16 +49,24 @@ class Bash:
                 output, _ = process.communicate()
                 exit = None
             finally:
-                self.running.discard(process.pid)
+                with self.lock:
+                    self.running.discard(process.pid)
                 stop_group(process.pid)
+        self.check_stopped()
         seconds = time.monotonic() - start
         text = self.redactor.text(output.decode(errors="replace"))
         return Outcome(exit, text, seconds)
 
     def stop(self) -> None:
-        """End what the other threads run."""
-        for leader in list(self.running):
-            stop_group(leader)
+        """End what the other threads run, and start nothing more."""
+        with self.lock:
+            self.stopped = True
+            for leader in self.running:
+                stop_group(leader)
+
+    def check_stopped(self) -> None:
+        if self.stopped:
+            raise SlicesError("the run was stopped")
 
 
 def stop_group(leader: int) -> None:

@@ -103,13 +103,23 @@ def task_exits(transcript: Path) -> dict[str | None, int]:
         if "<task-notification>" not in line:
             continue
         try:
-            attachment = json.loads(line).get("attachment") or {}
+            text = notice(json.loads(line))
         except json.JSONDecodeError:
             continue
-        if attachment.get("commandMode") != "task-notification":
+        if not text:
             continue
-        text = attachment["prompt"]
         task, code = TASK_ID.search(text), TASK_EXIT.search(text)
         if task and code:
             exits[task[1]] = int(code[1])
     return exits
+
+
+def notice(record: Payload) -> str | None:
+    """Claude's own notice, never a text that repeats one: an attachment while the agent works, a message when it waits."""
+    attachment = record.get("attachment") or {}
+    if attachment.get("commandMode") == "task-notification":
+        return attachment["prompt"]
+    if (record.get("origin") or {}).get("kind") == "task-notification":
+        content = record["message"]["content"]
+        return content if isinstance(content, str) else None
+    return None

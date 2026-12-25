@@ -203,11 +203,15 @@ def test_another_base_starts_a_branch_in_a_linked_worktree(repo, tmp_path):
 
 
 def test_a_branch_that_is_there_already_does_not_move(repo, tmp_path):
+    """One without work is of a process that died, so it is taken."""
     git(repo, "branch", "slices/epic-S1-a")
     write(repo / "README", "more\n")
     base = commit(repo, "second")
     with pytest.raises(SlicesError, match="already exists"):
         ask("S1", repo.parent / "tree", new_loop(tmp_path), base=base)
+    git(repo, "branch", "-f", "slices/epic-S1-a", base)
+    issued = ask("S1", repo.parent / "tree", new_loop(tmp_path / "2"), base=base)
+    assert issued.branch == "slices/epic-S1-a"
 
 
 @pytest.mark.skipif(not shutil.which("wt"), reason="needs wt")
