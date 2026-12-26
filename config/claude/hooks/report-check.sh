@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SubagentStop for coder, reviewer and explorer: send a report back once when it lacks the lines its agent file names.
+# SubagentStop for coder, reviewer, explorer and designer: send a report back once when it lacks the lines its agent file names.
 set -euo pipefail
 
 input=$(cat)

@@ -97,4 +97,4 @@ def test_a_source_with_a_mistake_is_refused(agents, home, file, text, message):
 
 def test_the_roles_of_this_repository_are_right(home):
     names = {path.stem for path in install_roles(OWN, home)}
-    assert names == {"coder", "explorer", "reviewer"}
+    assert names == {"coder", "designer", "explorer", "reviewer"}

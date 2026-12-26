@@ -7,7 +7,7 @@ Personal rules per repository, added on top of the generic stack. They are the u
 | Layer | File | Loaded for |
 |---|---|---|
 | Generic rules | `dotfiles/AGENTS.md` (= `~/.claude/CLAUDE.md`) | every session and subagent, every repo |
-| Generic agents | `config/agents/roles/{explorer,coder,reviewer}.md` | the agent of that name, every repo |
+| Generic agents | `config/agents/roles/{explorer,coder,reviewer,designer}.md` | the agent of that name, every repo |
 | Repo rules (team) | the repo's own `CLAUDE.md`, `CONTRIBUTING.md`, `.greptile/` | everyone working in that repo |
 | Repo profile (personal) | `config/agents/profiles/<repo>/<role>.md` | the user's sessions in that repo only |
 | Kinds of change (generic) | the `coding` skill | a change of that kind, every repo |

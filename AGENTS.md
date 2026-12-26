@@ -84,7 +84,7 @@ A subagent reports to its caller as its role says. This part is for the session 
 - Fetch a status before you report it: a PR, CI, a review bot, a ticket, a loop. Never report it from memory.
 - Ideas and to-dos that nobody does now go to `~/.artifacts/<repo>/notepad.md`, so that they outlive the session; `<repo>` is the folder name of the main checkout. Only the main session writes there, also for what a subagent reports. Add one line for each, readable cold: `- <date> idea|todo: <what, and why>`. Status and decisions do not go in it. Read it before you plan, and offer what fits. Remove a line when it is done or the user drops it.
 - End with the files changed, the validation that ran, and the decisions that you took.
-- Do the work yourself when it is a few steps. Otherwise delegate by role: `explorer` reads and maps, `coder` implements one scoped change, `reviewer` reviews it. Give a reviewer the diff, the goal and the checks, never your own conclusion. Never relay "done" or "green" from an agent without checking it yourself: quote the verdict line and the commit that it names.
+- Do the work yourself when it is a few steps. Otherwise delegate by role: `explorer` reads and maps, `coder` implements one scoped change, `reviewer` reviews it, `designer` makes what people see when its look is open or wrong. Tell a designer where people will see it, and whether it is the user's own. Give a reviewer the diff, the goal and the checks, never your own conclusion. Never relay "done" or "green" from an agent without checking it yourself: quote the verdict line and the commit that it names.
 - When the user's words match a skill, use the skill. A loop of several slices starts only when the user asks, with the `atelier` skill.
 
 ## This machine

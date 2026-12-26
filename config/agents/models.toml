@@ -4,13 +4,16 @@
 explorer = "haiku"
 coder = "sonnet"
 reviewer = "opus"
+designer = "opus"
 
 [opencode]
 explorer = "openai/gpt-5.6-terra"
 coder = "openai/gpt-5.6-terra"
 reviewer = "openai/gpt-5.6-terra"
+designer = "openai/gpt-6.3-astra"
 
 [pi]
 explorer = "openai/gpt-5.6-terra:low"
 coder = "openai/gpt-5.6-terra:xhigh"
 reviewer = "openai/gpt-5.6-terra:xhigh"
+designer = "openai/gpt-6.3-astra:high"

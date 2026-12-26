@@ -30,7 +30,7 @@ Claude Code, Pi and OpenCode share one set of rules, [`AGENTS.md`](AGENTS.md).
 
 | Part | What it does |
 |---|---|
-| Roles | It writes `explorer`, `coder` and `reviewer` once for every harness, from `config/agents/roles/`. |
+| Roles | It writes `explorer`, `coder`, `reviewer` and `designer` once for every harness, from `config/agents/roles/`. |
 | Loops | A loop is a job with a plan that I approve, cut into slices. Each slice gets a coder and a reviewer, and every fact goes to one event log. |
 | Pull requests | `atelier pr owner/repo#12` says what blocks a PR: CI, reviews and open threads. |
 | Pages | `atelier render` draws a decision, a comparison or a trend from plain data. |

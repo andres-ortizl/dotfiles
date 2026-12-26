@@ -63,7 +63,7 @@
             "type": "command"
           }
         ],
-        "matcher": "^(coder|reviewer|explorer)$"
+        "matcher": "^(coder|reviewer|explorer|designer)$"
       }
     ],
     "UserPromptSubmit": [
