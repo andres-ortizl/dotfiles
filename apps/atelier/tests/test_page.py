@@ -514,6 +514,13 @@ def test_without_repeats_there_is_no_column_and_the_page_says_so_once(render):
     assert "No repeats" not in repeated
 
 
+def test_a_row_without_repeats_is_explained_beside_a_variation(render):
+    items = [measured("a", [1, 2], repeats=[1]), measured("b", [2, 2])]
+    page = measures_page(render, items)
+    assert texts(page)[2].endswith("Variation ?")
+    assert page.count("? No repeats: the change may be noise") == 1
+
+
 def test_a_neutral_measure_shows_only_its_change(render):
     items = [
         {"name": "Tokens", "values": [10, 20], "repeats": [10]},

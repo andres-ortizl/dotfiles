@@ -271,12 +271,15 @@ def bands_html(comparison: Comparison) -> str:
 
 def heading_row(columns: Iterable[str]) -> str:
     cells = "".join(f'<th scope="col">{escape(column)}</th>' for column in columns)
-    return f'<tr class="at-head">{cells}</tr>'
+    return f"<tr>{cells}</tr>"
 
 
 def measures_html(measures: Measures, words: dict[str, str]) -> str:
     repeated = any(item.repeats for item in measures.items)
-    unproven = any(item.difference and not item.repeats for item in measures.items)
+    # Beside a column of variation, every row without repeats shows the "?" that this explains.
+    unproven = any(
+        not item.repeats and (repeated or item.difference) for item in measures.items
+    )
     used = {item.better for item in measures.items}
     notes = [f"{ARROWS[goal]} {words[goal]}" for goal in Goal if goal in used]
     if unproven:
