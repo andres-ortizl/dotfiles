@@ -25,10 +25,13 @@ STATE_WORD = 9
 # States turn by 90 degrees only when this many fit across 320 px.
 TURNED_ITEMS = range(2, 4)
 TURNED_SERIES = 6
-# The bar area of the narrowest band chart, in px.
+# The bar area of the narrowest band chart and the height of the columns, in px.
 BAND_LENGTH = 168
+STACK_HEIGHT = 144
 STROKE = 2
 BAND_SERIES = 8
+STACK_SERIES = 10
+STACK_DIGITS = 6
 
 
 @dataclass(frozen=True)
@@ -100,6 +103,7 @@ class BarForm(StrEnum):
 class TotalForm(StrEnum):
     TABLE = ""
     BANDS = "at-bands"
+    STACKS = "at-bands at-stacks"
 
 
 @dataclass(frozen=True)
@@ -144,8 +148,18 @@ class Comparison(Strict):
         parts = [value for item in self.items for value in item.values if value]
         if not 2 <= len(self.items) <= 3 or not parts:
             return TotalForm.TABLE
-        thin = min(parts) / max(totals) * BAND_LENGTH < STROKE
-        return TotalForm.TABLE if thin else TotalForm.BANDS
+        smallest = min(parts) / max(totals)
+        if smallest * BAND_LENGTH < STROKE:
+            return TotalForm.TABLE
+        written = [*totals, *(value for item in self.items for value in item.values)]
+        stacks = (
+            len(self.series) == 2
+            and all(totals)
+            and smallest * STACK_HEIGHT >= STROKE
+            and all(len(name) <= STACK_SERIES for name in self.series)
+            and all(len(number(value)) <= STACK_DIGITS for value in written)
+        )
+        return TotalForm.STACKS if stacks else TotalForm.BANDS
 
     @property
     def has_long_series(self) -> bool:

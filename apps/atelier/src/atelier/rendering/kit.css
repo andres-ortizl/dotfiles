@@ -459,6 +459,16 @@
   .at-kit .at-measures.at-long tbody .at-evidence { display: block; border: 0; padding-top: 0 }
   .at-kit .at-measures.at-long .at-evidence::after { display: none }
 }
+/* Two totals stand as columns where their bands would be too short to compare. */
+@container at-frame (min-width: 240px) and (max-width: 339px) {
+  .at-kit .at-bands.at-stacks { grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0 }
+  .at-kit .at-bands.at-stacks > div { display: flex; flex-direction: column-reverse; align-items: center; gap: var(--at-s2) }
+  .at-kit .at-stacks .at-strip {
+    align-self: stretch; flex-direction: column-reverse; align-items: center;
+    height: calc(var(--at-chart-height) + var(--at-stroke)); border-bottom: var(--at-stroke) solid;
+  }
+  .at-kit .at-stacks .at-strip i { width: var(--at-s7); height: calc(var(--at-value) * var(--at-chart-height) / var(--at-max)) }
+}
 @container at-frame (max-width: 239px) {
   .at-kit :is(.at-bands, .at-parts i) { display: none }
 }

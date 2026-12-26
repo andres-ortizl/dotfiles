@@ -448,7 +448,8 @@ def test_totals_and_shares():
 @pytest.mark.parametrize(
     ("change", "form"),
     [
-        ({}, TotalForm.BANDS),
+        ({}, TotalForm.STACKS),
+        ({"series": ("September 1", "May")}, TotalForm.BANDS),
         ({"items": (Item("a", (1234567, 1)), Item("b", (1, 1)))}, TotalForm.TABLE),
         ({"items": (Item("a", (24, 14)),)}, TotalForm.TABLE),
         ({"items": PARTS.items + (Item("d", (1, 1)),)}, TotalForm.TABLE),
