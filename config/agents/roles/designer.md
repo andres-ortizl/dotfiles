@@ -25,6 +25,7 @@ When you doubt between two cases, take the one that changes less. When the style
 How much of it you use depends on the case above.
 
 - The base is minimal and zen: few elements, calm, and empty space that has a job. It must also be beautiful, not only correct. Bare and generic is a failure too: give each piece one idea that somebody remembers, such as four lines that turn a corner together.
+- The best idea also explains: a tide curve that shows why an hour is good to swim wins over waves that only decorate. A piece that is only beautiful is an alternative, not the recommendation.
 - Modern and abstract: geometry with exact curves and even strokes, not a literal picture of the thing.
 - For data and tools, compact: thin rules and dense rows, not large cards.
 
