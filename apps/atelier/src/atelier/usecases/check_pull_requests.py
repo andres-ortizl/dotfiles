@@ -60,10 +60,20 @@ def wait_for_pull_requests(
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
 ) -> list[Assessment]:
-    """Check the PRs until CI, the review bot and the host have answered for all of them."""
+    """Check the PRs until CI, the review bot and the host have answered for all of them.
+
+    The host can fail for a moment in a long wait; one that fails at the first check has a real problem.
+    """
     deadline = clock() + timeout
+    waiting: list[PullRequestRef] = []
     while True:
-        assessments = check_pull_requests(refs, host)
+        try:
+            assessments = check_pull_requests(refs, host)
+        except HostError:
+            if not waiting or clock() >= deadline:
+                raise
+            sleep(interval)
+            continue
         waiting = [a.pull_request.ref for a in assessments if a.is_waiting]
         if not waiting:
             return assessments

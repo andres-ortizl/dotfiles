@@ -12,7 +12,7 @@ from atelier.domain.pull_request import (
     State,
     UnknownMovement,
 )
-from atelier.infrastructure.github import GitHub, read_check
+from atelier.infrastructure.github import GitHub, read_check, run_gh
 from atelier.ports import HostError
 
 BOT = {"login": "greptile-apps[bot]"}
@@ -42,6 +42,15 @@ def threads(*authors: str, resolved: bool = False, after: str | None = None) -> 
     page = {"hasNextPage": bool(after), "endCursor": after}
     found = {"reviewThreads": {"pageInfo": page, "nodes": nodes}}
     return {"data": {"repository": {"pullRequest": found}}}
+
+
+def test_a_gh_that_does_not_answer_is_a_failure(tmp_path, monkeypatch):
+    program = tmp_path / "gh"
+    program.write_text("#!/bin/sh\nexec sleep 30\n")
+    program.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
+    with pytest.raises(HostError, match="gave no answer in 0.2 s"):
+        run_gh("pr", "view", timeout=0.2)
 
 
 class Gh:

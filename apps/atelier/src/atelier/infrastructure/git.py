@@ -6,19 +6,31 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from atelier.domain.errors import AtelierError
+from atelier.infrastructure.shell import TIMEOUT
 
 
 def git(*arguments: str, cwd: Path) -> str:
     return run(["git", *arguments], cwd)
 
 
-def run(command: Sequence[str], cwd: Path) -> str:
+def run(command: Sequence[str], cwd: Path, timeout: float = TIMEOUT) -> str:
+    """Without an input, so that a program that asks something fails instead of waiting."""
     if not cwd.is_dir():
         raise AtelierError(f"{cwd} is not a folder")
     try:
         done = subprocess.run(
-            command, check=False, capture_output=True, text=True, cwd=cwd
+            command,
+            check=False,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            cwd=cwd,
+            timeout=timeout,
         )
+    except subprocess.TimeoutExpired:
+        raise AtelierError(
+            f"`{' '.join(command[:3])}` did not end in {timeout:g} s in {cwd}"
+        ) from None
     except FileNotFoundError:
         raise AtelierError(f"{command[0]} is not installed") from None
     if done.returncode:

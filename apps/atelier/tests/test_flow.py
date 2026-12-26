@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -22,7 +23,7 @@ from atelier.domain.events import (
 )
 from atelier.domain.redaction import Redactor
 from atelier.domain.report import CoderReport, ReviewerReport
-from atelier.infrastructure.git import GitRepository
+from atelier.infrastructure.git import GitRepository, run
 from atelier.infrastructure.loop_folder import LoopFolder
 from atelier.infrastructure.report_format import parse_report
 from atelier.infrastructure.shell import Bash
@@ -161,6 +162,26 @@ def test_the_shell_tells_how_a_command_ended(tmp_path):
 def test_a_command_that_takes_too_long_is_stopped_with_its_children(tmp_path):
     outcome = Bash(Redactor(), 0.2).run("echo first; sleep 30 & sleep 30", tmp_path)
     assert (outcome.exit, outcome.output) == (None, "first\n") and outcome.seconds < 5
+
+
+def test_a_program_that_hangs_or_asks_does_not_hold_the_agent(tmp_path):
+    with pytest.raises(AtelierError, match="did not end in 0.2 s"):
+        run(["sleep", "30"], tmp_path, timeout=0.2)
+    assert run(["cat"], tmp_path, timeout=5) == ""
+
+
+def test_who_waits_for_another_assignment_is_told(tmp_path, capfd):
+    loops = new_loop(tmp_path)
+    with ThreadPoolExecutor() as pool:
+        with loops.one_assignment():
+            second = pool.submit(lambda: loops.one_assignment().__enter__())
+            deadline = time.monotonic() + 5
+            said = ""
+            while "waits" not in said and time.monotonic() < deadline:
+                said += capfd.readouterr().err
+                time.sleep(0.01)
+        second.result(timeout=5)
+    assert "waits for another assignment" in said
 
 
 def test_a_check_leaves_nothing_behind(tmp_path):

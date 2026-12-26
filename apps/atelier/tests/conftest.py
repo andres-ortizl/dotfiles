@@ -1,6 +1,6 @@
 """Builders for tests: a PR that is ready unless a test says otherwise, and a host in memory."""
 
-from collections.abc import Iterable
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -56,7 +56,7 @@ def pull_request(number: int = 1, *, repo: str = "o/r", **facts) -> PullRequest:
 class MemoryHost:
     """Answers from a list of PRs; `then` is what it holds after each wait."""
 
-    pull_requests: Iterable[PullRequest]
+    pull_requests: Sequence[PullRequest]
     then: list[list[PullRequest]] = field(default_factory=list)
     protected: frozenset[str] = frozenset()
     parent_error: str | None = None
@@ -64,6 +64,8 @@ class MemoryHost:
 
     def fetch(self, ref: PullRequestRef) -> PullRequest:
         self.fetched.append(ref.number)
+        if not self.pull_requests:
+            raise HostError("the host does not answer", "timeout")
         return next(pr for pr in self.pull_requests if pr.ref == ref)
 
     def is_long_lived(self, repo: str, branch: str) -> bool:

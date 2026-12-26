@@ -10,7 +10,8 @@ from atelier.domain.checks import Outcome
 from atelier.domain.errors import AtelierError
 from atelier.domain.redaction import Redactor
 
-TIMEOUT = 1200
+# An agent waits 10 minutes for a command, so what we start must end before.
+TIMEOUT = 540
 
 
 class Bash:

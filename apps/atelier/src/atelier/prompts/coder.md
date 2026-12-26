@@ -18,7 +18,7 @@ Write the report as JSON to `$report`, then run this command alone:
 $submit
 ```
 
-`submit` runs the checks above on your commit and prints what is wrong. It can take minutes, so give it a timeout of 10 minutes. When the checks need more, run it in the background and wait for it. After a refusal, fix the cause, commit, and submit again.
+`submit` runs the checks above on your commit and prints what is wrong. It can take minutes, so give it a timeout of 10 minutes. Each check may take 9 minutes. When all of them together need more than 10, run it in the background and wait for it. After a refusal, fix the cause, commit, and submit again.
 
 The report has these fields. Lists can be empty.
 

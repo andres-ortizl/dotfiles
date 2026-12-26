@@ -3,10 +3,13 @@ from conftest import FAILED, RUNNING, MemoryHost, pull_request, ref
 
 from atelier.domain.errors import AtelierError
 from atelier.domain.pull_request import Mergeable, State
+from atelier.ports import HostError
 from atelier.usecases.check_pull_requests import (
     check_pull_requests,
     wait_for_pull_requests,
 )
+
+OUTAGE: list = []
 
 
 def details(host: MemoryHost, *numbers: int) -> list[list[str]]:
@@ -125,6 +128,19 @@ def test_waiting_ends_when_every_answer_is_in(unanswered):
     clock = Clock(host)
     assert wait(host, clock)[0].ready
     assert clock.now == 80
+
+
+def test_waiting_outlives_a_moment_without_the_host():
+    pending = [pull_request(checks=(RUNNING,))]
+    host = MemoryHost(pending, then=[OUTAGE, [pull_request()]])
+    assert wait(host, Clock(host))[0].ready
+
+
+def test_a_host_that_never_answered_ends_the_wait_at_once():
+    clock = Clock(MemoryHost(OUTAGE))
+    with pytest.raises(HostError):
+        wait(clock.host, clock)
+    assert clock.now == 0
 
 
 def test_a_failure_is_an_answer_so_nothing_waits_for_it():

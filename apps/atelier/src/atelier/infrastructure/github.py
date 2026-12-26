@@ -25,6 +25,7 @@ from atelier.ports import HostError
 # GitHub cuts the file list of a comparison at this length and does not say so.
 COMPARE_FILE_CAP = 300
 MERGEABLE_RETRY_SECONDS = 3
+GH_TIMEOUT = 60
 GREEN_CONCLUSIONS = {"SUCCESS", "NEUTRAL", "SKIPPED"}
 FAILED_STATUS_STATES = {"FAILURE", "ERROR"}
 PR_FIELDS = "state,isDraft,baseRefName,headRefName,headRefOid,mergeable,mergeCommit,statusCheckRollup"
@@ -114,12 +115,20 @@ class Threads(TypedDict):
     nodes: list[Thread]
 
 
-def run_gh(*arguments: str) -> Any:
+def run_gh(*arguments: str, timeout: float = GH_TIMEOUT) -> Any:
     """The answer as JSON; who asks says its shape."""
     try:
         done = subprocess.run(
-            ["gh", *arguments], check=False, capture_output=True, text=True
+            ["gh", *arguments],
+            check=False,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
         )
+    except subprocess.TimeoutExpired:
+        reason = f"gave no answer in {timeout:g} s"
+        raise HostError(f"`gh {' '.join(arguments[:3])}` {reason}", reason) from None
     except FileNotFoundError:
         raise AtelierError(
             "gh is not installed; install the GitHub CLI and run `gh auth login`"

@@ -1,5 +1,6 @@
 import fcntl
 import shutil
+import sys
 import time
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
@@ -62,7 +63,11 @@ class LoopFolder:
     def one_assignment(self) -> Generator[None]:
         """Not the lock of the log: git and its hooks can take minutes."""
         with (self.scratch("") / ".assignment").open("w") as file:
-            fcntl.flock(file, fcntl.LOCK_EX)
+            try:
+                fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                print("atelier: waits for another assignment", file=sys.stderr)
+                fcntl.flock(file, fcntl.LOCK_EX)
             yield
 
     @contextmanager

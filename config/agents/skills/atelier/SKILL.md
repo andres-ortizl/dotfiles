@@ -54,6 +54,7 @@ Record each answer of the user as a `decision.made --by user` on its slice. A sl
 4. Write the checks. A check is a command that the program runs from the root of the repository:
    - `-> pass` means exit code 0, and `-> no output` means that a search finds nothing. `-> pending user` is for what only the user can judge.
    - It runs the real thing where it will run, not a constant of the code.
+   - It ends in 9 minutes: the program stops a longer one, because an agent waits only 10 for a command.
    - It names the test files of what the slice changes. The whole suite runs once, before the PR, and never as the check of a slice. When a slice does need it, write `-> pass: whole suite because ...`.
    - `(paid)` marks a check that costs money. The coder runs it once by hand.
 5. Give the plan to `reviewer`, with two questions per slice: does a much simpler change reach the same goal, and does it fix the cause of a need that somebody has? Change the plan for each concrete case.
@@ -67,7 +68,7 @@ The approval allows in advance to run the slices, in a workflow too, to push the
 
 One slice at a time, or slices that wait for each other: start a `coder` agent, then a `reviewer` agent, with this prompt and nothing copied from the plan:
 
-> Run `atelier assignment <loop> <slice> --role coder` and do what it prints.
+> Run `atelier assignment <loop> <slice> --role coder` with a timeout of 10 minutes, because it can prepare a worktree, and do what it prints.
 
 The program works out the round, picks the worktree, prints the work, runs the checks when the coder hands in, and records everything. Add to the prompt only what is not in the plan, such as the comments of a PR.
 
