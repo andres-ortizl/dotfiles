@@ -17,13 +17,10 @@ from atelier.domain.page import (
     Item,
     Measure,
     Measures,
-    MeasuresForm,
     Net,
     Observed,
     Option,
     States,
-    StatesForm,
-    TotalForm,
     number,
 )
 from atelier.domain.plan import parse_plan
@@ -317,7 +314,11 @@ def test_a_measure_that_cannot_be_compared_is_refused(change, message):
         ("measures", {"series": ["a", "a"]}, "differ"),
         ("measures", {"series": ["a", " "]}, "series has an empty"),
         ("measures", {"items": []}, "nothing to draw"),
-        ("measures", {"items": [{"name": "n", "values": [1, 2]}]}, "better"),
+        (
+            "measures",
+            {"items": [{"name": "n", "values": [1, 2], "better": "up"}]},
+            "better",
+        ),
         ("states", {"series": ["a"]}, "2 to 4"),
         ("states", {"series": list("abcde")}, "2 to 4"),
         ("states", {"items": [{"name": "n", "values": ["x"]}]}, "needs 2 values"),
@@ -380,60 +381,6 @@ def test_changed_and_incomplete_rows_come_first_in_their_order():
     assert states.counts == ((Net.UNRANKED, 1), (Net.MISSING, 1), (Net.SAME, 2))
 
 
-@pytest.mark.parametrize(
-    ("states", "form"),
-    [
-        (ROUTES, StatesForm.ROWS),
-        (
-            replace(ROUTES, items=ROUTES.items + (Observed("b", ("a",) * 4),)),
-            StatesForm.ROWS,
-        ),
-        (
-            replace(ROUTES, items=(ROUTES.items[0], Observed("b", ("a", "b") * 2))),
-            StatesForm.TURNED,
-        ),
-        (
-            replace(ROUTES, series=("Monday!", "Tue", "Wed", "Thu")),
-            StatesForm.ROWS,
-        ),
-        (
-            replace(ROUTES, series=("a", "b"), items=(Observed("n", ("x", "y")),)),
-            StatesForm.PAIR,
-        ),
-        (
-            replace(
-                ROUTES, series=("a", "b"), items=(Observed("n", ("x", "Postponed!")),)
-            ),
-            StatesForm.LONG_PAIR,
-        ),
-    ],
-)
-def test_the_items_choose_the_form_of_states(states, form):
-    assert states.form is form
-
-
-def test_states_turn_with_two_or_three_items_of_one_group():
-    steady = Observed("b", ("a",) * 4)
-    two = (ROUTES.items[0], Observed("c", ("a", "b", "a", "b")))
-    assert replace(ROUTES, items=two).form is StatesForm.TURNED
-    assert replace(ROUTES, items=(*two, steady)).form is StatesForm.ROWS
-    four = (*two, *(replace(item, name=item.name + "2") for item in two))
-    assert replace(ROUTES, items=four).form is StatesForm.ROWS
-
-
-@pytest.mark.parametrize(
-    ("series", "reading", "form"),
-    [
-        (("April", "May"), 62, MeasuresForm.TABLE),
-        (("September", "May"), 62, MeasuresForm.LONG),
-        (("April", "May"), 1234567, MeasuresForm.LONG),
-    ],
-)
-def test_long_readings_make_a_list_of_the_measures(series, reading, form):
-    items = (replace(TIME, values=(55, reading)),)
-    assert replace(MEASURES, series=series, items=items).form is form
-
-
 def test_totals_and_shares():
     assert PARTS.totals == (96, 90)
     assert [PARTS.share(item.values[1], 1) for item in PARTS.items] == [
@@ -447,21 +394,19 @@ def test_totals_and_shares():
 
 
 @pytest.mark.parametrize(
-    ("change", "form"),
+    ("change", "has_chart"),
     [
-        ({}, TotalForm.STACKS),
-        ({"series": ("September 1", "May")}, TotalForm.BANDS),
-        ({"items": (Item("a", (1234567, 1)), Item("b", (1, 1)))}, TotalForm.TABLE),
-        ({"items": (Item("a", (24, 14)),)}, TotalForm.TABLE),
-        ({"items": PARTS.items + (Item("d", (1, 1)),)}, TotalForm.TABLE),
-        ({"items": (Item("a", (1000, 1000)), Item("b", (1, 1)))}, TotalForm.TABLE),
-        ({"items": (Item("a", (1000, 1000)), Item("b", (13, 13)))}, TotalForm.BANDS),
-        ({"items": (Item("a", (0, 0)), Item("b", (0, 0)))}, TotalForm.TABLE),
-        ({"items": (Item("a", (1, 0)), Item("b", (1, 0)))}, TotalForm.BANDS),
+        ({}, True),
+        ({"items": (Item("a", (24, 14)),)}, False),
+        ({"items": PARTS.items + (Item("d", (1, 1)),)}, False),
+        ({"items": (Item("a", (1000, 1000)), Item("b", (1, 1)))}, False),
+        ({"items": (Item("a", (1000, 1000)), Item("b", (13, 13)))}, True),
+        ({"items": (Item("a", (0, 0)), Item("b", (0, 0)))}, False),
+        ({"items": (Item("a", (1, 0)), Item("b", (1, 0)))}, True),
     ],
 )
-def test_the_parts_choose_the_chart_of_a_total(change, form):
-    assert replace(PARTS, **change).total_form is form
+def test_the_parts_choose_the_chart_of_a_total(change, has_chart):
+    assert replace(PARTS, **change).has_chart is has_chart
 
 
 def test_a_zero_total_has_no_share_and_a_long_table_repeats_its_labels(render):
@@ -533,47 +478,66 @@ def measures_page(render, items: list[dict], *options: str) -> str:
 
 
 def test_the_page_of_measures_says_each_change(render):
-    seven = [10, 11, 12, 10, 11, 12, 10]
     page = measures_page(
         render,
         [
             measured("Time", [55, 62], unit="s", repeats=[54, 56, 55]),
             measured("On time", [36, 38], "higher", of=40, repeats=[35, 36, 36]),
-            measured("Fuel", [8.6, None], unit="L"),
-            measured("Six", [3, 2], repeats=[1, 2, 3, 1, 2, 3]),
-            measured("Seven", [20, 15], repeats=seven),
-            measured("No reference", [None, 15], repeats=seven),
+            measured("Noise", [3, 2], repeats=[1, 2, 3]),
+            measured("Alone", [3, 2]),
+            measured("Still", [3, 3], repeats=[3]),
+            measured("Fuel", [8.6, None], unit="L", repeats=[9]),
         ],
     )
-    assert texts(page)[1:] == [
-        "Time \N{DOWNWARDS ARROW} | Old 55 s | New 62 s | +7 s Worse Beyond spread",
-        "Repeats: 54, 56, 55 \N{MIDDLE DOT} spread 2 s",
-        "On time \N{UPWARDS ARROW} | Old 36 / 40 | New 38 / 40 | +2 Better Beyond spread",
-        "Repeats: 35, 36, 36 \N{MIDDLE DOT} spread 1",
-        "Fuel \N{DOWNWARDS ARROW} | Old 8.6 L | New Missing | No data",
-        "Six \N{DOWNWARDS ARROW} | Old 3 | New 2 | \N{MINUS SIGN}1 Within spread",
-        "Repeats: 1, 2, 3, 1, 2, 3 \N{MIDDLE DOT} spread 2",
-        "Seven \N{DOWNWARDS ARROW} | Old 20 | New 15 | \N{MINUS SIGN}5 Within spread",
-        (
-            "Reference and repeats: 8 readings \N{MIDDLE DOT} min 10 \N{MIDDLE DOT} "
-            "max 20 \N{MIDDLE DOT} spread 10"
-        ),
-        "No reference \N{DOWNWARDS ARROW} | Old Missing | New 15 | No data",
-        "Repeats: 7 readings \N{MIDDLE DOT} min 10 \N{MIDDLE DOT} max 12",
+    head, *body = texts(page)
+    assert head == "Measure | Old | New | Change | Variation"
+    down, up = "\N{DOWNWARDS ARROW}", "\N{UPWARDS ARROW}"
+    assert body == [
+        f"Time {down} | Old 55 s | New 62 s | +7 s Worse | Variation 2 s",
+        f"On time {up} | Old 36 / 40 | New 38 / 40 | +2 Better | Variation 1",
+        f"Noise {down} | Old 3 | New 2 | \N{MINUS SIGN}1 Noise | Variation 2",
+        f"Alone {down} | Old 3 | New 2 | \N{MINUS SIGN}1 | Variation ?",
+        f"Still {down} | Old 3 | New 3 | Same | Variation 0",
+        f"Fuel {down} | Old 8.6 L | New Missing | No data | Variation 0.4 L",
     ]
+    quiet = [row[3][0] == "at-change at-quiet" for row in rows(page)[1:]]
+    assert quiet == [False, False, True, True, True, True]
+    assert "? No repeats: the change may be noise" in page
+
+
+def test_without_repeats_there_is_no_column_and_the_page_says_so_once(render):
+    page = measures_page(render, [measured("a", [1, 2]), measured("b", [2, 2])])
+    assert texts(page)[0] == "Measure | Old | New | Change"
+    assert page.count("No repeats: the change may be noise") == 1
+    assert "?" not in plain(page[page.index("<body") :])
+    repeated = measures_page(render, [measured("a", [1, 2], repeats=[1])])
+    assert "No repeats" not in repeated
+
+
+def test_a_neutral_measure_shows_only_its_change(render):
+    items = [
+        {"name": "Tokens", "values": [10, 20], "repeats": [10]},
+        {"name": "Calls", "values": [10, 11], "repeats": [12]},
+    ]
+    page = measures_page(render, items)
+    assert texts(page)[1:] == [
+        "Tokens | Old 10 | New 20 | +10 | Variation 0",
+        "Calls | Old 10 | New 11 | +1 Noise | Variation 2",
+    ]
+    assert [row[3][0] for row in rows(page)[1:]] == ["at-change", "at-change at-quiet"]
+    assert "is better" not in page
 
 
 def test_a_percentage_changes_in_points(render):
     items = [
         measured("Share", [40, 49], "higher", unit="%", repeats=[41]),
-        measured("Other", [40, 41], unit="%"),
+        measured("Other", [40, 41], unit="%", repeats=[40]),
     ]
     english = texts(measures_page(render, items))
-    assert english[1].endswith("Old 40 % | New 49 % | +9 points Better Beyond spread")
-    assert english[2] == "Repeats: 41 \N{MIDDLE DOT} spread 1 point"
-    assert english[3].endswith("+1 point No repeats")
+    assert english[1].endswith("| +9 points Better | Variation 1 point")
+    assert english[2].endswith("| +1 point Worse | Variation 0 points")
     spanish = texts(measures_page(render, items, "--language", "es"))
-    assert "+9 puntos Mejor" in spanish[1] and spanish[2].endswith("variación 1 punto")
+    assert spanish[1].endswith("| +9 puntos Mejor | Variación 1 punto")
 
 
 @pytest.mark.parametrize(
@@ -620,31 +584,43 @@ def test_the_page_of_states_marks_each_change(render):
         ("1", "missing"),
         ("1", "same"),
     ]
-    changed, steady = re.findall(r"<tbody([^>]*)>(.*?)</tbody>", page, re.DOTALL)
-    assert (changed[0], steady[0]) == ("", ' class="at-steady"')
-    assert rows(changed[1])[1:] == [
-        [
-            ("", "North"),
-            ("", "Mon Late"),
-            ("at-moved", "Tue Early"),
-            ("at-net", "Better"),
-        ],
-        [
-            ("", "East"),
-            ("", "Mon Early"),
-            ("at-moved", "Tue Late"),
-            ("at-net", "Worse"),
-        ],
-        [
-            ("", "West"),
-            ("", "Mon Late"),
-            ("at-moved", "Tue Missing"),
-            ("at-net", "Missing"),
-        ],
+    assert texts(page) == [
+        "Changed or incomplete \N{MIDDLE DOT} 3 | Mon | Tue | Net",
+        "North | Mon Late | Tue Early | Better",
+        "East | Mon Early | Tue Late | Worse",
+        "West | Mon Late | Tue Missing | Missing",
     ]
-    assert rows(steady[1])[1:] == [
-        [("", "South"), ("", "Mon Late"), ("", "Tue Late"), ("at-net", "Same")]
+    moved = [[kind for kind, _ in row[1:]] for row in rows(page)[1:]]
+    assert moved == [["", "at-moved", "at-net"]] * 3
+    assert steady_lines(page) == [
+        "Unchanged \N{MIDDLE DOT} 1",
+        "Late \N{MIDDLE DOT} 1: South",
     ]
+
+
+def test_the_unchanged_items_take_one_line_for_each_state(render):
+    states = ["Found", "Clean", "Found", "Found"]
+    content = {
+        "title": "a",
+        "caption": "b",
+        "series": ["Mon", "Tue", "Wed"],
+        "items": [
+            *({"name": f"n{i}", "values": [x] * 3} for i, x in enumerate(states)),
+            {"name": "gaps", "values": [None] * 3},
+        ],
+    }
+    page = render([activity("states", content)])[1]
+    assert steady_lines(page) == [
+        "Unchanged \N{MIDDLE DOT} 4",
+        "Found \N{MIDDLE DOT} 3: n0, n2, n3",
+        "Clean \N{MIDDLE DOT} 1: n1",
+    ]
+    assert texts(page)[1] == "gaps | Mon Missing | Tue Missing | Wed Missing | Missing"
+
+
+def steady_lines(page: str) -> list[str]:
+    [block] = re.findall(r'<div class="at-steady">(.*?)</div>', page, re.DOTALL)
+    return [plain(line) for line in re.findall(r"<p>(.*?)</p>", block)]
 
 
 def test_the_page_of_a_total_has_shares_and_one_pattern_for_each_part(render):

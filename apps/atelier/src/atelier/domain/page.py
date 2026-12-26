@@ -19,19 +19,10 @@ BAR_WORD = 7
 BAR_NAME = 21
 BAR_DIGITS = 6
 SERIES = 2
-# Names and readings that stay side by side in a column narrower than 620 px.
-MEASURE_WORD = 8
-STATE_WORD = 9
-# States turn by 90 degrees only when this many fit across 320 px.
-TURNED_ITEMS = range(2, 4)
-TURNED_SERIES = 6
-# The bar area of the narrowest band chart and the height of the columns, in px.
+# The bar area of the narrowest band chart, in px.
 BAND_LENGTH = 168
-STACK_HEIGHT = 144
 STROKE = 2
 BAND_SERIES = 8
-STACK_SERIES = 10
-STACK_DIGITS = 6
 
 
 @dataclass(frozen=True)
@@ -100,12 +91,6 @@ class BarForm(StrEnum):
     HORIZONTAL = "at-horizontal"
 
 
-class TotalForm(StrEnum):
-    TABLE = ""
-    BANDS = "at-bands"
-    STACKS = "at-bands at-stacks"
-
-
 @dataclass(frozen=True)
 class Comparison(Strict):
     """Bars from zero for some named things; `series` names each value of an item, such as before and after.
@@ -143,23 +128,12 @@ class Comparison(Strict):
         return f"{percent.quantize(Decimal(1), ROUND_HALF_UP)}%"
 
     @property
-    def total_form(self) -> TotalForm:
-        totals = self.totals
+    def has_chart(self) -> bool:
+        """Two or three parts, and none too thin to see on the narrowest chart."""
         parts = [value for item in self.items for value in item.values if value]
         if not 2 <= len(self.items) <= 3 or not parts:
-            return TotalForm.TABLE
-        smallest = min(parts) / max(totals)
-        if smallest * BAND_LENGTH < STROKE:
-            return TotalForm.TABLE
-        written = [*totals, *(value for item in self.items for value in item.values)]
-        stacks = (
-            len(self.series) == 2
-            and all(totals)
-            and smallest * STACK_HEIGHT >= STROKE
-            and all(len(name) <= STACK_SERIES for name in self.series)
-            and all(len(number(value)) <= STACK_DIGITS for value in written)
-        )
-        return TotalForm.STACKS if stacks else TotalForm.BANDS
+            return False
+        return min(parts) / max(self.totals) * BAND_LENGTH >= STROKE
 
     @property
     def has_long_series(self) -> bool:
@@ -260,12 +234,12 @@ class Evidence(StrEnum):
 class Measure(Strict):
     """One thing observed twice; null is no observation.
 
-    `of` is the base of a count. `repeats` are more readings of the first observation's conditions.
+    Without `better`, no change is good or bad. `of` is the base of a count. `repeats` are more readings of the first observation's conditions.
     """
 
     name: str
     values: tuple[float | None, ...]
-    better: Goal
+    better: Goal | None = None
     unit: str | None = None
     of: int | None = None
     repeats: tuple[float, ...] | None = None
@@ -316,7 +290,11 @@ class Measure(Strict):
     def is_better(self) -> bool | None:
         """Null when nothing lets a person say better or worse."""
         difference = self.difference
-        if difference is None or self.evidence is not Evidence.BEYOND:
+        if (
+            difference is None
+            or not self.better
+            or self.evidence is not Evidence.BEYOND
+        ):
             return None
         return (difference > 0) == (self.better is Goal.HIGHER)
 
@@ -327,11 +305,6 @@ class Measure(Strict):
         if self.of is not None:
             return f"{number(value)} / {number(self.of)}"
         return self.with_unit(number(value))
-
-
-class MeasuresForm(StrEnum):
-    TABLE = ""
-    LONG = "at-long"
 
 
 @dataclass(frozen=True)
@@ -350,20 +323,6 @@ class Measures(Strict):
         check_names(self.series)
         if not self.items:
             raise AtelierError("there is nothing to draw")
-
-    @property
-    def form(self) -> MeasuresForm:
-        written = [
-            *self.series,
-            *(
-                item.reading(value)
-                for item in self.items
-                for value in item.values
-                if value is not None
-            ),
-        ]
-        is_long = any(len(text) > MEASURE_WORD for text in written)
-        return MeasuresForm.LONG if is_long else MeasuresForm.TABLE
 
 
 class Net(StrEnum):
@@ -392,13 +351,6 @@ class Observed(Strict):
     @property
     def is_steady(self) -> bool:
         return None not in self.values and len(set(self.values)) == 1
-
-
-class StatesForm(StrEnum):
-    PAIR = "at-pair"
-    LONG_PAIR = "at-pair at-long"
-    ROWS = "at-rows"
-    TURNED = "at-rows at-turned"
 
 
 @dataclass(frozen=True)
@@ -457,23 +409,6 @@ class States(Strict):
     def counts(self) -> tuple[tuple[Net, int], ...]:
         nets = [self.net(item) for item in self.items]
         return tuple((net, nets.count(net)) for net in Net if net in nets)
-
-    @property
-    def form(self) -> StatesForm:
-        states = [value for item in self.items for value in item.values if value]
-        short_states = all(len(state) <= STATE_WORD for state in states)
-        if len(self.series) == 2:
-            fits = short_states and all(len(one) <= STATE_WORD for one in self.series)
-            return StatesForm.PAIR if fits else StatesForm.LONG_PAIR
-        turns = (
-            len(self.items) in TURNED_ITEMS
-            and len(self.series) > len(self.items)
-            and all(len(name) <= TURNED_SERIES for name in self.series)
-            and all(len(item.name) <= STATE_WORD for item in self.items)
-            and short_states
-            and not all(self.groups)
-        )
-        return StatesForm.TURNED if turns else StatesForm.ROWS
 
 
 Component = Decision | Comparison | Measures | States | Trend | History | Closing

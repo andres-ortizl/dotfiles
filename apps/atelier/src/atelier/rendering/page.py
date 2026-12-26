@@ -10,6 +10,7 @@ from atelier.domain.page import (
     Comparison,
     Component,
     Decision,
+    Evidence,
     Goal,
     History,
     Item,
@@ -19,7 +20,6 @@ from atelier.domain.page import (
     Observed,
     Option,
     States,
-    TotalForm,
     Trend,
     in_order,
     number,
@@ -28,8 +28,6 @@ from atelier.rendering.kit import document, empty, named, paragraph, section, ta
 
 EXAMPLES = files("atelier.rendering").joinpath("examples.json")
 ARROWS = {Goal.HIGHER: "\N{UPWARDS ARROW}", Goal.LOWER: "\N{DOWNWARDS ARROW}"}
-# A longer list of repeats shows its ends and not every reading.
-REPEATS = 6
 # The first three parts of a total, in the order of the data; more parts have no chart.
 PATTERNS = ("at-solid", "at-hatch", "at-open")
 SHARE_DIGITS = 6
@@ -59,18 +57,12 @@ WORDS = {
         "tied": "Tied",
         "unranked": "Unranked",
         "missing": "Missing",
-        "no data": "No data",
-        "no repeats": "No repeats",
-        "within spread": "Within spread",
-        "beyond spread": "Beyond spread",
-        "repeats": "Repeats",
-        "readings": "readings",
-        "all readings": "Reference and repeats",
         "point": "point",
         "points": "points",
-        "min": "min",
-        "max": "max",
-        "spread": "spread",
+        "no data": "No data",
+        "noise": "Noise",
+        "variation": "Variation",
+        "no repeats": "No repeats: the change may be noise",
         "net": "Net",
         "count better": "better",
         "count worse": "worse",
@@ -81,7 +73,6 @@ WORDS = {
         "with changes": "Changed",
         "with gaps": "Changed or incomplete",
         "steady": "Unchanged",
-        "both": "Both",
         "part": "Part",
         "no share": "No share",
     },
@@ -108,18 +99,12 @@ WORDS = {
         "tied": "Empate",
         "unranked": "Sin clasificar",
         "missing": "Falta",
-        "no data": "Sin datos",
-        "no repeats": "Sin repeticiones",
-        "within spread": "Dentro de la variación",
-        "beyond spread": "Supera la variación",
-        "repeats": "Repeticiones",
-        "readings": "lecturas",
-        "all readings": "Referencia y repeticiones",
         "point": "punto",
         "points": "puntos",
-        "min": "mínimo",
-        "max": "máximo",
-        "spread": "variación",
+        "no data": "Sin datos",
+        "noise": "Ruido",
+        "variation": "Variación",
+        "no repeats": "Sin repeticiones: el cambio puede ser ruido",
         "net": "Balance",
         "count better": "a mejor",
         "count worse": "a peor",
@@ -130,7 +115,6 @@ WORDS = {
         "with changes": "Con cambios",
         "with gaps": "Con cambios o huecos",
         "steady": "Sin cambios",
-        "both": "En las dos",
         "part": "Parte",
         "no share": "Sin porcentaje",
     },
@@ -223,8 +207,7 @@ def key_html(names: Iterable[str], kind: str = "") -> str:
 
 
 def total_html(comparison: Comparison, words: dict[str, str]) -> str:
-    form = comparison.total_form
-    has_chart = form is not TotalForm.TABLE
+    has_chart = comparison.has_chart
     totals = comparison.totals
     columns = [words["part"], *comparison.series]
     rows = []
@@ -281,7 +264,7 @@ def bands_html(comparison: Comparison) -> str:
         )
     above = " at-above" if comparison.has_long_series else ""
     return (
-        f'<div class="{comparison.total_form}{above}" aria-hidden="true" '
+        f'<div class="at-bands{above}" aria-hidden="true" '
         f'style="--at-max:{max(comparison.totals)}">\n{"\n".join(bands)}\n</div>'
     )
 
@@ -292,43 +275,63 @@ def heading_row(columns: Iterable[str]) -> str:
 
 
 def measures_html(measures: Measures, words: dict[str, str]) -> str:
-    goals = "".join(f"<span>{ARROWS[goal]} {words[goal]}</span>" for goal in Goal)
+    repeated = any(item.repeats for item in measures.items)
+    unproven = any(item.difference and not item.repeats for item in measures.items)
+    used = {item.better for item in measures.items}
+    notes = [f"{ARROWS[goal]} {words[goal]}" for goal in Goal if goal in used]
+    if unproven:
+        mark = "? " if repeated else ""
+        notes.append(mark + words["no repeats"])
     rows = []
     for item in measures.items:
+        arrow = f" <span>{ARROWS[item.better]}</span>" if item.better else ""
         readings = "".join(
             f"<td>{named(name, escape(words['missing'] if value is None else item.reading(value)))}</td>"
             for name, value in zip(measures.series, item.values, strict=True)
         )
+        spread = spread_cell(item, words) if repeated else ""
         rows.append(
-            f'<tr><th scope="row">{escape(item.name)} <span>{ARROWS[item.better]}</span></th>'
-            f'{readings}<td class="at-change">{change_html(item, words)}</td></tr>'
+            f'<tr><th scope="row">{escape(item.name)}{arrow}</th>'
+            f"{readings}{change_cell(item, words)}{spread}</tr>"
         )
-        if item.repeats:
-            rows.append(
-                f'<tr class="at-evidence"><td colspan="4">{escape(repeats_text(item, words))}</td></tr>'
-            )
-    widest = max(len(words[item.evidence]) for item in measures.items)
     columns = [words["measure"], *measures.series, words["change"]]
+    if repeated:
+        columns.append(words["variation"])
+    guide = "".join(f"<span>{note}</span>" for note in notes)
     return section(
         measures.title,
-        f'<figure style="--at-evidence:{widest}"><figcaption>{escape(measures.caption)}</figcaption>',
-        f'<div class="at-guide">{goals}</div>',
-        table(f"at-measures {measures.form}", columns, rows) + "</figure>",
+        f"<figure><figcaption>{escape(measures.caption)}</figcaption>",
+        f'<div class="at-guide">{guide}</div>',
+        table("at-measures", columns, rows) + "</figure>",
     )
 
 
-def change_html(measure: Measure, words: dict[str, str]) -> str:
-    label = f"<small>{words[measure.evidence]}</small>"
+def change_cell(measure: Measure, words: dict[str, str]) -> str:
+    """Only a change that the repeats prove stands out."""
     difference = measure.difference
-    if difference is None:
-        return label
-    sign = "+" if difference > 0 else "\N{MINUS SIGN}" if difference < 0 else ""
-    written = escape(sign + amount_of_change(measure, abs(difference), words))
-    if measure.is_better is not None:
-        written += (
-            f" <strong>{words['better' if measure.is_better else 'worse']}</strong>"
-        )
-    return f'<span class="at-diff">{written}</span> {label}'
+    evidence = measure.evidence
+    quiet = "" if evidence is Evidence.BEYOND else " at-quiet"
+    if difference is None or not difference:
+        written = words[evidence]
+    else:
+        sign = "+" if difference > 0 else "\N{MINUS SIGN}"
+        written = escape(sign + amount_of_change(measure, abs(difference), words))
+        if measure.is_better is not None:
+            word = words["better" if measure.is_better else "worse"]
+            written += f" <strong>{word}</strong>"
+        elif evidence is Evidence.WITHIN:
+            written += f" {words['noise']}"
+    return f'<td class="at-change{quiet}">{written}</td>'
+
+
+def spread_cell(measure: Measure, words: dict[str, str]) -> str:
+    if not measure.repeats:
+        written = "?"
+    elif measure.spread is None:
+        return "<td></td>"
+    else:
+        written = escape(amount_of_change(measure, measure.spread, words))
+    return f'<td class="at-spread">{named(words["variation"], written)}</td>'
 
 
 def amount_of_change(measure: Measure, amount: float, words: dict[str, str]) -> str:
@@ -338,73 +341,42 @@ def amount_of_change(measure: Measure, amount: float, words: dict[str, str]) -> 
     return f"{number(amount)} {words['point' if amount == 1 else 'points']}"
 
 
-def repeats_text(measure: Measure, words: dict[str, str]) -> str:
-    repeats = measure.repeats or ()
-    if len(repeats) > REPEATS:
-        # The spread has the reference, so the ends and the count have it too.
-        reference = measure.values[0]
-        readings = repeats if reference is None else (reference, *repeats)
-        label = words["repeats" if reference is None else "all readings"]
-        listed = (
-            f"{len(readings)} {words['readings']} \N{MIDDLE DOT} "
-            f"{words['min']} {number(min(readings))} \N{MIDDLE DOT} "
-            f"{words['max']} {number(max(readings))}"
-        )
-    else:
-        label = words["repeats"]
-        listed = ", ".join(map(number, repeats))
-    text = f"{label}: {listed}"
-    if measure.spread is None:
-        return text
-    spread = amount_of_change(measure, measure.spread, words)
-    return f"{text} \N{MIDDLE DOT} {words['spread']} {spread}"
-
-
 def states_html(states: States, words: dict[str, str]) -> str:
     changed, steady = states.groups
-    has_gaps = any(None in item.values for item in changed)
-    bodies = []
-    for items, label, is_steady in (
-        (changed, words["with gaps" if has_gaps else "with changes"], False),
-        (steady, words["steady"], True),
-    ):
-        if not items:
-            continue
-        both = f'<span class="at-both">{words["both"]}</span>' if is_steady else ""
-        columns = "".join(
-            f'<th scope="col">{escape(name)}</th>'
-            for name in (*states.series, words["net"])
-        )
-        title = f"{label} \N{MIDDLE DOT} {len(items)}"
-        # The characters of the label and of "A -> B", which a narrow list sets side by side:
-        # 3 stands for the arrow and the gaps.
-        width = len(title) + sum(map(len, states.series)) + 3
-        head = (
-            f'<tr class="at-head" style="--at-head:{width}"><th scope="col">{title}{both}</th>'
-            f"{columns}</tr>"
-        )
-        rows = "\n".join(state_row(item, states, words) for item in items)
-        steadiness = ' class="at-steady"' if is_steady else ""
-        bodies.append(f"<tbody{steadiness}>\n{head}\n{rows}\n</tbody>")
     counts = "".join(
         f"<span><b>{count}</b> {words[f'count {net}']}</span>"
         for net, count in states.counts
     )
-    longest = max(
-        len(text)
-        for text in (
+    body = [f'<div class="at-guide">{counts}</div>']
+    if changed:
+        has_gaps = any(None in item.values for item in changed)
+        label = words["with gaps" if has_gaps else "with changes"]
+        columns = [
+            f"{label} \N{MIDDLE DOT} {len(changed)}",
             *states.series,
-            words["missing"],
-            *(value for item in states.items for value in item.values if value),
-        )
-    )
+            words["net"],
+        ]
+        kind = "at-states at-rows" if len(states.series) > 2 else "at-states"
+        rows = [state_row(item, states, words) for item in changed]
+        body.append(table(kind, columns, rows))
+    if steady:
+        body.append(steady_html(steady, words))
     return section(
         states.title,
-        f'<figure style="--at-n:{len(states.series)};--at-chars:{longest}">'
-        f"<figcaption>{escape(states.caption)}</figcaption>",
-        f'<div class="at-guide">{counts}</div>',
-        f'<table class="at-states {states.form}">\n{"\n".join(bodies)}\n</table></figure>',
+        f"<figure><figcaption>{escape(states.caption)}</figcaption>",
+        "\n".join(body) + "</figure>",
     )
+
+
+def steady_html(items: tuple[Observed, ...], words: dict[str, str]) -> str:
+    """One line for each state, because a row for each item only says the same again."""
+    lines = []
+    for state in dict.fromkeys(item.values[0] for item in items):
+        names = [item.name for item in items if item.values[0] == state]
+        label = f"{state} \N{MIDDLE DOT} {len(names)}:"
+        lines.append(paragraph(", ".join(names), label))
+    heading = f"<p>{words['steady']} \N{MIDDLE DOT} {len(items)}</p>"
+    return f'<div class="at-steady">\n{heading}\n{"\n".join(lines)}\n</div>'
 
 
 def state_row(item: Observed, states: States, words: dict[str, str]) -> str:
