@@ -71,6 +71,19 @@ def example(text: str) -> dict:
     return json.loads(found)
 
 
+def test_a_rehearsal_warns_when_every_check_passes_already(
+    repo, tmp_path, slices, monkeypatch
+):
+    monkeypatch.chdir(repo)
+    path = tmp_path / "loops/greeting"
+    write(
+        path / "plan.md",
+        "### S1-a: A\n- **Goal:** A\n- **Acceptance:**\n  - AC1: `true` -> pass\n",
+    )
+    code, out, _ = slices("rehearse", str(path))
+    assert code == 0 and "every check of S1-a that ran already passes" in out
+
+
 def test_a_slice_from_the_plan_to_its_pass(repo, tmp_path, slices, monkeypatch):
     tree = repo.parent / "tree"
     monkeypatch.chdir(tree)
@@ -84,7 +97,7 @@ def test_a_slice_from_the_plan_to_its_pass(repo, tmp_path, slices, monkeypatch):
         return out
 
     rehearsed = run("rehearse", loop)
-    assert "AC1 exit 1, AC2 exit 2" in rehearsed and "already pass" not in rehearsed
+    assert "AC1 exit 1, AC2 exit 2" in rehearsed and "already passes" not in rehearsed
     run(
         "record", loop, "loop.started", "--slice", "plan", "--by", "user", "approval=ok"
     )

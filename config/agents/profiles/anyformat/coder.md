@@ -17,3 +17,4 @@
 - Never `git stash` in this repo's worktrees (uv rewrites `uv.lock`); never run a git command while pre-commit hooks run.
 - Before changing visible text or a `data-testid` on a screen, grep `anyformat/services/frontend/playwright/e2e/` for those strings. Treat every match as a fixed constraint.
 - Never skip a blocking hook as "pre-existing": CI runs `ast-grep-shape` and `ruff-strict` on every file in the PR diff. Before the PR, run each on the files of `git diff --name-only origin/dev...HEAD`.
+- Two kinds of change of this repo add to the `coding` skill: `agent-evals.md` (evaluates, benchmarks or spikes an internal agent) and `frontend-telemetry.md` (adds metrics, traces or logs to the frontend). They are in `~/code/dotfiles/config/agents/profiles/anyformat/coding/`; read the one that matches.

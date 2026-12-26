@@ -12,7 +12,7 @@ from slices.ports import LoopStore, Shell
 
 @dataclass(frozen=True)
 class Rehearsal:
-    """`passes_already` when no check can tell the work from its absence."""
+    """`passes_already` when no check that ran can tell the work from its absence."""
 
     event: Event
     passes_already: bool

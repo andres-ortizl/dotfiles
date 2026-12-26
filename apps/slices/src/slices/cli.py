@@ -233,8 +233,9 @@ def rehearse_command(
             print(entry_line(Entry(rehearsal.event, None)), flush=True)
             if rehearsal.passes_already:
                 print(
-                    f"  warning: the checks of {slice_id} already pass before the work, so none"
-                    " proves it. Add one that fails today, unless the slice keeps behaviour.",
+                    f"  warning: every check of {slice_id} that ran already passes before the work,"
+                    " so none of them proves it. Add one that fails today, unless a paid one"
+                    " does or the slice keeps behaviour.",
                     flush=True,
                 )
         except SlicesError as error:

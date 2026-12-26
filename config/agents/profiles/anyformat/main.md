@@ -31,8 +31,8 @@ These files add to the `coding` skill. Read one when its row matches. Lessons ab
 
 | File | Read it when the change |
 |---|---|
-| [`agent-evals`](coding/agent-evals.md) | evaluates, benchmarks or spikes an internal agent |
-| [`frontend-telemetry`](coding/frontend-telemetry.md) | adds metrics, traces or logs to the frontend |
+| `~/code/dotfiles/config/agents/profiles/anyformat/coding/agent-evals.md` | evaluates, benchmarks or spikes an internal agent |
+| `~/code/dotfiles/config/agents/profiles/anyformat/coding/frontend-telemetry.md` | adds metrics, traces or logs to the frontend |
 
 ## Slices
 - The checks use the repo's own commands (a test command chosen as the testing guide in `profiles/anyformat/coder.md` says, `npm run test:ts`), never a hand-written approximation.

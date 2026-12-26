@@ -10,7 +10,7 @@ A retro changes the system so that the same problem does not come back. Most ret
 ## 1. Collect
 
 - A session: the corrections of the user, the work that was done twice, the checks that missed a defect, the questions that did not need the user.
-- A loop: `slices log <loop> --type notice.raised --open`, its decisions, its follow-ups and `slices commands <loop> --failed`.
+- A loop: the evidence that the `slices` skill names.
 
 Quote the evidence of each one: a message, a command, a finding. Ignore what has none.
 
