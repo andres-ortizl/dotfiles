@@ -20,12 +20,12 @@ from atelier.domain.events import (
 )
 from atelier.domain.loop import Loop
 from atelier.domain.plan import parse_plan
-from atelier.domain.pull_request import State
+from atelier.domain.pull_request import State, parse_reference
 from atelier.infrastructure.repository_rules import load_rules
 from atelier.rendering.loop_status import loop_json, loop_page, print_loop
-from atelier.usecases.check_pull_requests import check_pull_requests
-from atelier.usecases.track import LoopStatus, land, loop_status
+from atelier.usecases.track import land, loop_status, open_pull_requests
 
+OPEN_THE_PR = "open its PR and record pr.opened: `atelier pr` says how"
 TWO_PRS = parse_plan("""\
 ### S1-first: One
 - **Goal:** One
@@ -40,14 +40,8 @@ TWO_PRS = parse_plan("""\
 """)
 
 
-def status(story: Story, *prs) -> LoopStatus:
-    return loop_status(
-        story.loop, lambda refs: check_pull_requests(refs, MemoryHost(prs))
-    )
-
-
-def steps(story: Story, *prs) -> list[str]:
-    return [item.next for item in status(story, *prs).slices]
+def steps(story: Story) -> list[str]:
+    return [item.next for item in loop_status(story.loop).slices]
 
 
 @pytest.fixture
@@ -75,17 +69,12 @@ def test_each_slice_says_what_it_waits_for(story):
     assert "stopped for the user" in steps(story)[2]
 
 
-def test_a_slice_with_a_pr_waits_for_what_blocks_it(story):
+def test_a_slice_with_a_pr_points_at_the_command_for_prs(story):
     story.whole_round()
     story.whole_round(slice="S2")
-    assert steps(story)[1] == "open its PR as `delivery` says and record pr.opened"
+    assert steps(story)[1] == OPEN_THE_PR
     story.add(PrOpened("o/r#1"), slice="S2")
-    assert steps(story, pull_request(1))[1] == "ready to merge"
-    assert (
-        steps(story, pull_request(1, open_threads=2))[1] == "#1 2 Greptile threads open"
-    )
-    merged = pull_request(1, state=State.MERGED, merge_commit="m")
-    assert steps(story, merged)[1] == "merged: run `atelier land`"
+    assert steps(story)[1] == "its PR is open: `atelier pr` says what blocks it"
 
 
 def test_no_pr_opens_before_every_slice_with_one_has_passed(story):
@@ -96,21 +85,10 @@ def test_no_pr_opens_before_every_slice_with_one_has_passed(story):
     story.whole_round()
     assert steps(story)[0] == "its PR waits for S2-second"
     story.whole_round(slice="S2")
-    assert steps(story) == ["open its PR as `delivery` says and record pr.opened"] * 2
+    assert steps(story) == [OPEN_THE_PR] * 2
     story.add(PrOpened("o/r#1"))
     story.whole_round("fix", round=2)
-    assert steps(story, pull_request(1))[1].startswith("open its PR")
-
-
-def test_a_loop_without_prs_does_not_promise_them(story, capsys):
-    story.loop = Loop(TWO_PRS, story.loop.events[:1])
-    print_loop("epic", status(story), Delivery())
-    assert "delivery: one PR per slice" in capsys.readouterr().out
-    plan = parse_plan("### S1-first: One\n- **Ends in:** a branch\n")
-    print_loop("epic", loop_status(Loop(plan), lambda refs: []), Delivery())
-    assert (
-        "delivery: no PR, each slice ends as the plan says" in capsys.readouterr().out
-    )
+    assert steps(story)[1] == OPEN_THE_PR
 
 
 def test_a_question_for_the_user_waits_until_they_answer():
@@ -130,7 +108,7 @@ def test_the_loop_counts_what_is_open_and_says_what_blocks_it(story):
     story.add(ANSWER, Actor.USER, slice=None)
     choice = story.loop.events[-1].id
     story.add(DecisionMade("a", "b", "c", "d", revises=choice), slice=None)
-    found = status(story)
+    found = loop_status(story.loop)
     assert (found.followups, found.notices, found.slices[0].followups) == (1, 0, 1)
     assert "changes a choice of the user" in found.blockers[0]
 
@@ -139,19 +117,20 @@ def test_one_pr_with_the_work_of_two_slices_is_there_once(story):
     for slice in ("S1", "S3"):
         story.whole_round(slice=slice)
         story.add(PrOpened("o/r#1"), slice=slice)
-    found = status(story, pull_request(1))
-    assert len(found.pull_requests) == 1
-    data = loop_json(found, Delivery())
-    assert len(data["prs"]) == 1 and data["slices"][2]["prs"] == ["o/r#1"]
-    json.dumps(data)
+    assert open_pull_requests(story.loop) == [parse_reference("o/r#1")]
+    data = json.loads(json.dumps(loop_json(loop_status(story.loop))))
+    assert data["slices"][2]["prs"] == ["o/r#1"]
+    story.add(PrMerged("o/r#1", "m"))
+    story.add(PrMerged("o/r#1", "m"), slice="S3")
+    assert open_pull_requests(story.loop) == []
 
 
 def test_the_views_hold_text_that_looks_like_markup(story, capsys):
     plan = parse_plan("### S1-first: One\n- **Goal:** a | b [red] <script>\n")
-    found = loop_status(Loop(plan), lambda refs: [])
-    print_loop("epic", found, Delivery())
+    found = loop_status(Loop(plan))
+    print_loop("epic", found)
     assert "| S1-first | a \\| b [red] <script> | todo |" in capsys.readouterr().out
-    page = loop_page("epic", found, Delivery(), "now")
+    page = loop_page("epic", found, "now")
     assert "&lt;script&gt;" in page and "<script>" not in page
 
 
@@ -211,6 +190,13 @@ def test_status_of_a_loop_with_the_command(loop_path, atelier, tmp_path):
     assert page.read_text().startswith("<!doctype html>")
     data = json.loads(atelier("status", str(loop_path), "--json")[1])
     assert [item["state"] for item in data["slices"]] == ["todo", "todo"]
+    code, out, _ = atelier("pr", str(loop_path))
+    assert (code, out) == (
+        0,
+        "delivery: one PR per slice, at most 10 open\nno open PR\n",
+    )
+    data = json.loads(atelier("pr", str(loop_path), "--json")[1])
+    assert data["prs"] == [] and data["delivery"]["mode"] == "stack"
     assert atelier("land", str(loop_path)) == (0, "", "")
 
 

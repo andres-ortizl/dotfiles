@@ -2,8 +2,8 @@ import json
 import os
 import signal
 import sys
-from collections.abc import Iterable, Sequence
-from dataclasses import MISSING, fields
+from collections.abc import Iterable
+from dataclasses import MISSING, asdict, fields
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
@@ -14,7 +14,7 @@ from typer.exceptions import TyperException
 
 from atelier.domain.errors import AtelierError
 from atelier.domain.events import BY_HAND, Actor, Draft
-from atelier.domain.pull_request import Assessment, PullRequestRef, parse_reference
+from atelier.domain.pull_request import parse_reference
 from atelier.domain.redaction import Redactor, known_secrets
 from atelier.domain.report import CoderReport, ReviewerReport
 from atelier.infrastructure.agent_folder import AgentFolder, state_folder
@@ -43,11 +43,11 @@ from atelier.usecases.rehearse import rehearse, slices_to_rehearse
 from atelier.usecases.run import Run, run_slices
 from atelier.usecases.run_tests_at_commit import run_tests_at_commit
 from atelier.usecases.submit import open_task, submit_coder, submit_reviewer
-from atelier.usecases.track import land, loop_status
+from atelier.usecases.track import land, loop_status, open_pull_requests
 
 EXIT_NOT_READY = 3
 AGENT_TIMEOUT = 4 * 3600
-STATUS_SCHEMA = 3
+STATUS_SCHEMA = 4
 
 app = typer.Typer(
     add_completion=False,
@@ -366,10 +366,41 @@ def run_command(
         raise AtelierError("\n".join(problems))
 
 
-@app.command(
-    epilog="Example: atelier status <loop>, or atelier status owner/repo#12 owner/repo#13 --check --wait"
-)
+@app.command(epilog="Example: atelier status <loop>")
 def status(
+    loop: LoopArgument,
+    as_json: Annotated[
+        bool, typer.Option("--json", help="Print JSON instead of the table")
+    ] = False,
+    check: Annotated[
+        bool, typer.Option("--check", help="Exit 3 when the loop is blocked")
+    ] = False,
+    page: Annotated[
+        Path | None,
+        typer.Option("--html", help="Also write the state of the loop as a page"),
+    ] = None,
+) -> None:
+    """Where each slice of a loop is and what it waits for, from its events.
+
+    It does not ask GitHub: `atelier pr` does.
+    """
+    folder = open_loop(loop)
+    found = loop_status(folder.load())
+    if page:
+        when = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M")
+        page.write_text(loop_page(folder.name, found, when), "utf-8")
+    if as_json:
+        print(json.dumps({"schema": STATUS_SCHEMA, **loop_json(found)}, indent=2))
+    else:
+        print_loop(folder.name, found)
+    if check and found.blockers:
+        raise typer.Exit(EXIT_NOT_READY)
+
+
+@app.command(
+    epilog="Example: atelier pr <loop>, or atelier pr owner/repo#12 owner/repo#13 --check --wait"
+)
+def pr(
     targets: Annotated[
         list[str],
         typer.Argument(help="A loop folder, or PRs as URLs or owner/repo#N"),
@@ -378,10 +409,7 @@ def status(
         bool, typer.Option("--json", help="Print JSON instead of the table")
     ] = False,
     check: Annotated[
-        bool,
-        typer.Option(
-            "--check", help="Exit 3 when an open PR is not ready or the loop is blocked"
-        ),
+        bool, typer.Option("--check", help="Exit 3 when an open PR is not ready")
     ] = False,
     wait: Annotated[
         bool,
@@ -396,53 +424,44 @@ def status(
     interval: Annotated[
         int, typer.Option("--interval", help="Seconds between --wait polls")
     ] = 60,
-    page: Annotated[
-        Path | None,
-        typer.Option("--html", help="Also write the state of the loop as a page"),
-    ] = None,
 ) -> None:
-    """Where each slice of a loop is and what it waits for; or, for PRs, everything that blocks each one.
+    """Everything that blocks each PR, from GitHub. For a loop: its open PRs, and how its repository delivers.
 
     A merged or closed PR has ready false and no blockers. A stale bot score is a note, not a blocker.
     base_moved means commits on the base since the PR's merge base touch a file the PR changes.
     """
-    host = GitHub()
-
-    def check_all(refs: Sequence[PullRequestRef]) -> Sequence[Assessment]:
-        if wait:
-            return wait_for_pull_requests(
-                refs, host, timeout=timeout, interval=interval
-            )
-        return check_pull_requests(refs, host)
-
     loops = [target for target in targets if (Path(target) / "plan.md").is_file()]
     if loops and len(targets) > 1:
         raise AtelierError("give one loop folder, or only PRs")
-    if page and not loops:
-        raise AtelierError("--html is for a loop folder")
-    if not loops:
-        assessments = check_all([parse_reference(target) for target in targets])
-        if as_json:
-            prs = [assessment_json(assessment) for assessment in assessments]
-            print(json.dumps({"schema": STATUS_SCHEMA, "prs": prs}, indent=2))
-        else:
-            print_assessments(assessments)
-        blocked = False
-    else:
+    delivery = None
+    if loops:
         folder = open_loop(Path(loops[0]))
         delivery = load_rules(rules_folder(), folder.repository).delivery
-        found = loop_status(folder.load(), check_all)
-        assessments, blocked = found.pull_requests, bool(found.blockers)
-        if page:
-            when = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M")
-            page.write_text(loop_page(folder.name, found, delivery, when), "utf-8")
-        if as_json:
-            data = {"schema": STATUS_SCHEMA, **loop_json(found, delivery)}
-            print(json.dumps(data, indent=2))
+        refs = open_pull_requests(folder.load())
+    else:
+        refs = [parse_reference(target) for target in targets]
+    host = GitHub()
+    found = (
+        wait_for_pull_requests(refs, host, timeout=timeout, interval=interval)
+        if wait
+        else check_pull_requests(refs, host)
+    )
+    if as_json:
+        data = {
+            "schema": STATUS_SCHEMA,
+            "prs": [assessment_json(item) for item in found],
+        }
+        if delivery:
+            data["delivery"] = asdict(delivery)
+        print(json.dumps(data, indent=2))
+    else:
+        if delivery:
+            print(f"delivery: {delivery}")
+        if found:
+            print_assessments(found)
         else:
-            print_loop(folder.name, found, delivery)
-    unready = any(a.pull_request.is_open and not a.ready for a in assessments)
-    if check and (blocked or unready):
+            print("no open PR")
+    if check and any(item.pull_request.is_open and not item.ready for item in found):
         raise typer.Exit(EXIT_NOT_READY)
 
 

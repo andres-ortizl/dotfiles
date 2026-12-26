@@ -21,14 +21,11 @@ from atelier.domain.pull_request import (
 from atelier.domain.pull_request import State as PullRequestState
 from atelier.ports import LoopStore, PullRequestHost
 
-CheckPullRequests = Callable[[Sequence[PullRequestRef]], Sequence[Assessment]]
-
 
 @dataclass(frozen=True)
 class SliceStatus:
     progress: Progress
     review: ReviewFinished | None
-    pull_requests: tuple[Assessment, ...]
     followups: int
     next: str
 
@@ -41,33 +38,17 @@ class LoopStatus:
     notices: int
     finished: bool
 
-    @property
-    def pull_requests(self) -> list[Assessment]:
-        """Each one once: a PR can have the work of several slices."""
-        found = {
-            item.pull_request.ref: item
-            for status in self.slices
-            for item in status.pull_requests
-        }
-        return list(found.values())
 
-
-def loop_status(loop: Loop, check: CheckPullRequests) -> LoopStatus:
-    """Where each slice is and what it waits for, from the events and the host of the PRs."""
-    progresses = [loop.progress(name) for name in loop.plan.slices]
-    refs = [ref for progress in progresses for ref in references(progress)]
-    unique = list(dict.fromkeys(refs))
-    assessed = dict(zip(unique, check(unique) if unique else [], strict=True))
+def loop_status(loop: Loop) -> LoopStatus:
+    """Where each slice is and what it waits for, from the events alone."""
     slices = []
-    for progress in progresses:
-        found = tuple(assessed[ref] for ref in references(progress))
+    for progress in map(loop.progress, loop.plan.slices):
         slices.append(
             SliceStatus(
                 progress,
                 progress.last(ReviewFinished),
-                found,
                 count_open(loop, FollowupOpened, progress.slice.id),
-                next_step(loop, progress, found),
+                next_step(loop, progress),
             )
         )
     blockers = [] if loop.started else ["the user has not approved the plan"]
@@ -82,6 +63,12 @@ def loop_status(loop: Loop, check: CheckPullRequests) -> LoopStatus:
         count_open(loop, NoticeRaised),
         loop.finished,
     )
+
+
+def open_pull_requests(loop: Loop) -> list[PullRequestRef]:
+    """Each one once: a PR can have the work of several slices."""
+    progresses = map(loop.progress, loop.plan.slices)
+    return list(dict.fromkeys(ref for one in progresses for ref in references(one)))
 
 
 def references(progress: Progress) -> list[PullRequestRef]:
@@ -100,7 +87,7 @@ def count_open(loop: Loop, shape: type, slice_id: str | None = None) -> int:
     )
 
 
-def next_step(loop: Loop, progress: Progress, found: Sequence[Assessment]) -> str:
+def next_step(loop: Loop, progress: Progress) -> str:
     if not loop.started:
         return "waits for the approval of the user"
     match progress.state:
@@ -120,7 +107,7 @@ def next_step(loop: Loop, progress: Progress, found: Sequence[Assessment]) -> st
         case State.PASSED:
             return "record slice.finished"
         case State.PR:
-            return after_the_pr(found)
+            return "its PR is open: `atelier pr` says what blocks it"
     try:
         loop.coding_round(progress)
     except AtelierError as error:
@@ -140,18 +127,7 @@ def before_the_pr(loop: Loop) -> str:
     ]
     if waiting:
         return f"its PR waits for {', '.join(waiting)}"
-    return "open its PR as `delivery` says and record pr.opened"
-
-
-def after_the_pr(found: Sequence[Assessment]) -> str:
-    if is_merged(found):
-        return "merged: run `atelier land`"
-    waiting = [
-        f"#{item.pull_request.ref.number} {blocker.detail}"
-        for item in found
-        for blocker in item.blockers
-    ]
-    return "; ".join(waiting) or "ready to merge"
+    return "open its PR and record pr.opened: `atelier pr` says how"
 
 
 def is_merged(found: Sequence[Assessment]) -> bool:

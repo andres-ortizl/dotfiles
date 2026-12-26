@@ -51,21 +51,21 @@ OPEN = f"""case "$*" in
 esac"""
 
 
-def test_status_prints_json(gh, atelier):
+def test_pr_prints_json(gh, atelier):
     gh(OPEN)
-    code, out, _ = atelier("status", "--json", "o/r#1")
+    code, out, _ = atelier("pr", "--json", "o/r#1")
     data = json.loads(out)
-    assert code == 0 and set(data) == {"schema", "prs"} and data["schema"] == 3
+    assert code == 0 and set(data) == {"schema", "prs"} and data["schema"] == 4
     (pr,) = data["prs"]
     assert [b["kind"] for b in pr["blockers"]] == ["ci_pending", "bot_missing"]
 
 
 def test_check_exits_3_only_for_an_open_pr_that_is_not_ready(gh, atelier):
     gh(OPEN)
-    assert atelier("status", "o/r#1")[0] == 0
-    assert atelier("status", "--check", "o/r#1")[0] == 3
+    assert atelier("pr", "o/r#1")[0] == 0
+    assert atelier("pr", "--check", "o/r#1")[0] == 3
     gh(view("MERGED"))
-    assert atelier("status", "--check", "o/r#1")[0] == 0
+    assert atelier("pr", "--check", "o/r#1")[0] == 0
 
 
 @pytest.mark.parametrize(
@@ -77,7 +77,7 @@ def test_check_exits_3_only_for_an_open_pr_that_is_not_ready(gh, atelier):
 )
 def test_a_failure_is_one_line(gh, atelier, script, message):
     gh(script)
-    code, out, err = atelier("status", "o/r#1")
+    code, out, err = atelier("pr", "o/r#1")
     assert code == 1 and not out
     assert err.startswith("atelier: ") and message in err and "\n" not in err
 
@@ -87,7 +87,7 @@ def test_a_failure_is_one_line(gh, atelier, script, message):
     [
         (["status"], "atelier status --help"),
         (["nope"], "atelier --help"),
-        (["status", "o/r#1", "--nope"], "atelier status --help"),
+        (["pr", "o/r#1", "--nope"], "atelier pr --help"),
     ],
 )
 def test_a_usage_error_is_one_line_that_names_the_command(atelier, arguments, hint):
@@ -103,7 +103,7 @@ def test_install_names_a_folder_that_is_not_there(atelier, tmp_path):
 
 def test_wait_gives_up_at_the_timeout(gh, atelier):
     gh(OPEN)
-    code, _, err = atelier("status", "--wait", "--timeout", "0", "o/r#1")
+    code, _, err = atelier("pr", "--wait", "--timeout", "0", "o/r#1")
     assert code == 1 and "timed out after 0s" in err
 
 
@@ -239,6 +239,6 @@ def test_record_help_lists_the_types_with_their_fields(atelier):
 
 def test_help(atelier):
     assert "run-at-sha" in atelier()[1]
-    for command in ("record", "log", "commands", "status", "run-at-sha"):
+    for command in ("record", "log", "commands", "status", "pr", "run-at-sha"):
         code, out, _ = atelier(command, "--help")
         assert code == 0 and out.count("Example:") == 1

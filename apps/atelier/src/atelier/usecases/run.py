@@ -92,7 +92,7 @@ def run_slice(slice_id: str, run: Run, *, apart: bool) -> str:
         progress = loop.progress(slice_id)
         role = next_role(progress)
         if not role:
-            return next_step(loop, progress, [])
+            return next_step(loop, progress)
         base = None if progress.last(AssignmentIssued) else run.base
         work = assign(
             slice_id,

@@ -20,8 +20,8 @@ Never edit the files of the program. The state of a slice is worked out from the
 
 | To | Run |
 |---|---|
-| see where everything is and what each slice waits for | `atelier status <loop>` (`--json`, `--html <file>`) |
-| see what blocks some PRs | `atelier status <PR>...` (`--wait`, `--check`) |
+| see where each slice is and what it waits for | `atelier status <loop>` (`--json`, `--html <file>`) |
+| see how the repository delivers and what blocks each PR | `atelier pr <loop>`, or `atelier pr <PR>...` (`--wait`, `--check`) |
 | try the checks of the plan before the work | `atelier rehearse <loop> [SLICE...]` |
 | get the next round of a slice, as the agent that does it | `atelier assignment <loop> <slice> --role coder\|reviewer` |
 | start the agents of some slices, in any harness | `atelier run <loop> [SLICE...]` |
@@ -106,20 +106,20 @@ When a slice has a ticket, move it to In Progress when its slice starts.
 
 ## Status
 
-When the user asks how it goes, run `atelier status <loop>` and paste its table. Then give the decisions since the last time (`atelier log <loop> --type decision.made --since <date>`) and the next step. Never answer from memory.
+When the user asks how it goes, run `atelier status <loop>` and paste its table; with open PRs, `atelier pr <loop>` too. Then give the decisions since the last time (`atelier log <loop> --type decision.made --since <date>`) and the next step. Never answer from memory.
 
 ## Ship
 
-Every slice stays local until all those that end in a PR passed their review. Push nothing before. That pass is the review before the PR when the PR holds only the commits of the slice. `atelier status` says how the repository delivers; the rules are in `~/.config/atelier/<repo>.toml`:
+Every slice stays local until all those that end in a PR passed their review. Push nothing before. That pass is the review before the PR when the PR holds only the commits of the slice. `atelier pr <loop>` says how the repository delivers; the rules are in `~/.config/atelier/<repo>.toml`:
 
 - `stack`: the usual one. One PR per slice, opened in order, so that the user reviews and merges them one by one. Slices that depend on each other, or that touch the same files, form a stack of GitHub: `coding/pull-requests.md` has the commands. Rebase the commits of each one onto the one below. An independent slice gets its PR against the base. When a conflict changes logic, that slice gets another review.
 - `single`: for a repository with little CI. One PR with every slice, so CI runs once. You join the branches in order, without squashing. A reviewer reads the whole diff before the PR.
 
 1. Run the whole test suites of the packages that changed, once.
 2. Open each PR against the base that the repository names, with its `pr` skill when it has one. Record it: `atelier record <loop> pr.opened --slice <id> pr=<url>`. In `single`, record the same PR for every slice.
-3. Wait with `atelier status <PR>... --wait`. Give each red check and each comment of the review bot to a new round of the slice that it belongs to: start its coder with the usual prompt and the comments. Then its reviewer.
+3. Wait with `atelier pr <loop> --wait`. Give each red check and each comment of the review bot to a new round of the slice that it belongs to: start its coder with the usual prompt and the comments. Then its reviewer.
 4. After each round, restack once from the bottom and push once. After a rebase, give the next assignment its new `--base`.
-5. Tell the user when `atelier status <loop>` says `ready to merge`. The user merges, unless the slice says `Merge: auto`. Then merge with `gh pr merge <n> --repo <repo> --merge --match-head-commit <full head>`, the bottom one first.
+5. Tell the user when `atelier pr <loop>` says that every PR is ready. The user merges, unless the slice says `Merge: auto`. Then merge with `gh pr merge <n> --repo <repo> --merge --match-head-commit <full head>`, the bottom one first.
 
 ## Land
 

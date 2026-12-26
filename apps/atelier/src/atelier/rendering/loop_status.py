@@ -10,8 +10,7 @@ from rich.console import Console
 from rich.markup import escape as escape_markup
 from rich.table import Table
 
-from atelier.domain.delivery import Delivery
-from atelier.rendering.pull_requests import assessment_json, uses_colour
+from atelier.rendering.pull_requests import uses_colour
 from atelier.usecases.track import LoopStatus, SliceStatus
 
 COLUMNS = ("Slice", "Goal", "State", "Round", "PRs", "Next")
@@ -25,20 +24,13 @@ STATE_COLOURS = {
 }
 
 
-def loop_json(status: LoopStatus, delivery: Delivery) -> dict[str, Any]:
+def loop_json(status: LoopStatus) -> dict[str, Any]:
     return {
-        "delivery": {
-            "mode": delivery.mode,
-            "max_prs": delivery.max_prs,
-            "reason": delivery.reason,
-            "bot": delivery.bot,
-        },
         "finished": status.finished,
         "blockers": list(status.blockers),
         "followups_open": status.followups,
         "notices_open": status.notices,
         "slices": [slice_json(item) for item in status.slices],
-        "prs": [assessment_json(item) for item in status.pull_requests],
     }
 
 
@@ -75,12 +67,12 @@ def cells(item: SliceStatus) -> tuple[str, ...]:
     )
 
 
-def print_loop(name: str, status: LoopStatus, delivery: Delivery) -> None:
+def print_loop(name: str, status: LoopStatus) -> None:
     if uses_colour():
         Console().print(loop_table(status))
     else:
         print("\n".join(markdown_table(COLUMNS, map(cells, status.slices))))
-    print(f"\n{name}: {summary(status)}\ndelivery: {delivery_line(status, delivery)}")
+    print(f"\n{name}: {summary(status)}")
     for blocker in status.blockers:
         print(f"blocked: {blocker}")
 
@@ -113,24 +105,9 @@ def summary(status: LoopStatus) -> str:
     return f"{counts}; {status.followups} follow-ups and {status.notices} notices open"
 
 
-def delivery_line(status: LoopStatus, delivery: Delivery) -> str:
-    if any(item.progress.slice.ends_in_pr for item in status.slices):
-        return str(delivery)
-    return "no PR, each slice ends as the plan says"
-
-
-def loop_page(name: str, status: LoopStatus, delivery: Delivery, when: str) -> str:
+def loop_page(name: str, status: LoopStatus, when: str) -> str:
     """One file without anything from outside, to open or to send."""
     template = files("atelier.rendering").joinpath("status.html").read_text("utf-8")
-    prs = [
-        (
-            link(item.pull_request.ref.url),
-            escape(item.pull_request.ci or item.pull_request.state),
-            "yes" if item.ready else "no",
-            escape("; ".join(blocker.detail for blocker in item.blockers)),
-        )
-        for item in status.pull_requests
-    ]
     slices = []
     for item in status.slices:
         row = [escape(cell) for cell in cells(item)]
@@ -140,15 +117,9 @@ def loop_page(name: str, status: LoopStatus, delivery: Delivery, when: str) -> s
         name=escape(name),
         when=escape(when),
         summary=escape(summary(status)),
-        delivery=escape(delivery_line(status, delivery)),
         blockers="".join(f"<li>{escape(text)}</li>" for text in status.blockers),
         slices=html_table(COLUMNS, slices),
-        prs=html_table(("PR", "CI", "Ready", "Blockers"), prs) if prs else "",
     )
-
-
-def link(url: str) -> str:
-    return f'<a href="{escape(url)}">{escape(url.rpartition("github.com/")[2])}</a>'
 
 
 def html_table(columns: Sequence[str], rows: Iterable[Sequence[str]]) -> str:
