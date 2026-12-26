@@ -6,7 +6,6 @@ from atelier.domain.errors import AtelierError
 from atelier.domain.events import (
     Actor,
     AssignmentIssued,
-    CommandFinished,
     DecisionMade,
     Draft,
     Event,
@@ -68,7 +67,7 @@ class Loop:
     def accept(self, draft: Draft, time: datetime) -> Event:
         """An event about a slice names it; a closing takes the slice of what it closes."""
         slice_id = self.plan.slice_id(draft.slice) if draft.slice else None
-        if self.finished and not isinstance(draft.data, CommandFinished):
+        if self.finished:
             raise AtelierError("the loop has finished; nothing follows loop.finished")
         if isinstance(draft.data, ABOUT_A_SLICE):
             if not slice_id:
@@ -87,44 +86,23 @@ class Loop:
         if isinstance(draft.data, ABOUT_A_SLICE) and slice_id:
             self.check_progress(draft, slice_id)
         return Event(
-            self.next_id(draft.data.id_prefix),
+            self.next_id(),
             time,
             draft.by,
             slice_id,
             draft.data,
-            draft.agent,
             draft.round,
         )
 
-    def next_id(self, prefix: str) -> str:
-        numbers = (int(e.id[1:]) for e in self.events if e.id.startswith(prefix))
-        return f"{prefix}{max(numbers, default=0) + 1}"
+    def next_id(self) -> str:
+        numbers = (int(event.id[1:]) for event in self.events)
+        return f"L{max(numbers, default=0) + 1}"
 
     def find(self, event_id: str) -> Event:
         for event in self.events:
             if event.id == event_id:
                 return event
         raise AtelierError(f"no event {event_id}")
-
-    def commands(self) -> list[Event]:
-        """The commands of the agents, with only the last word on each one in the background."""
-        last: dict[tuple[str | None, str], Event] = {}
-        for event in self.events:
-            if isinstance(event.data, CommandFinished):
-                last[event.agent, event.data.task or event.id] = event
-        return sorted(last.values(), key=lambda event: int(event.id[1:]))
-
-    def is_news(self, agent: str, task: str, exit: int | None) -> bool:
-        """False for a command in the background that is here already, unless we now learn its exit code."""
-        for event in self.commands():
-            data = event.data
-            if (
-                isinstance(data, CommandFinished)
-                and data.task == task
-                and event.agent == agent
-            ):
-                return data.exit is None and exit is not None
-        return True
 
     def closing_of(self, event: Event) -> Event | None:
         for other in self.events:

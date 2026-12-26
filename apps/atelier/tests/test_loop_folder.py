@@ -12,7 +12,6 @@ from atelier.domain.events import (
     EVENT_TYPES,
     Actor,
     AssignmentIssued,
-    CommandFinished,
     DecisionMade,
     Draft,
     Event,
@@ -54,17 +53,6 @@ STORED = [
         {"closes": "L1", "result": "dup", "ref": "L2", "why": "c"},
     ),
     (NoteAdded("a", evidence="b"), {"text": "a", "evidence": "b"}),
-    (
-        CommandFinished("a", "/b", 2, exit=1, seconds=0.5, task="t1"),
-        {
-            "command": "a",
-            "cwd": "/b",
-            "output_lines": 2,
-            "exit": 1,
-            "seconds": 0.5,
-            "task": "t1",
-        },
-    ),
     (LoopStarted("a"), {"approval": "a"}),
     (LoopFinished("a"), {"retro": "a"}),
     (RehearsalFinished("a", {"AC1": 1}), {"checks": "a", "exits": {"AC1": 1}}),
@@ -103,17 +91,16 @@ def note(folder: LoopFolder, text: str):
 
 @pytest.mark.parametrize(("data", "stored"), STORED)
 def test_the_stored_form_of_each_type(data, stored):
-    event = Event(f"{data.id_prefix}3", NOW, Actor.CODER, "S1-first", data, "agent1", 2)
+    event = Event("L3", NOW, Actor.CODER, "S1-first", data, 2)
     line = encode(event, "/repo/loops/epic")
     assert json.loads(line) == {
         "specversion": "1.0",
-        "id": f"{data.id_prefix}3",
+        "id": "L3",
         "type": f"dev.atelier.{data.type}",
         "source": "/repo/loops/epic",
         "subject": "S1-first",
         "time": "2026-12-25T10:30:00Z",
         "by": "coder",
-        "agent": "agent1",
         "round": 2,
         "data": stored,
     }
@@ -237,9 +224,3 @@ def test_twenty_processes_write_at_once(folder):
     assert [event.id for event in events] == [f"L{n}" for n in range(1, 21)]
     texts = {event.data.text for event in events if isinstance(event.data, NoteAdded)}
     assert texts == {f"writer {number}" for number in range(20)}
-
-
-def test_an_id_of_another_kind_is_refused():
-    line = encode(Event("C1", NOW, Actor.MAIN, None, NoteAdded("a")), "/r/loops/e")
-    with pytest.raises(AtelierError, match="C1 is not an id for note.added"):
-        decode(line.encode())

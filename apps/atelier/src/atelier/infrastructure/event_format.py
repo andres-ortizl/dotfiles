@@ -1,4 +1,4 @@
-"""Events as CloudEvents 1.0 JSON; `by`, `agent` and `round` are our extension attributes."""
+"""Events as CloudEvents 1.0 JSON; `by` and `round` are our extension attributes."""
 
 import json
 from collections.abc import Mapping
@@ -25,13 +25,12 @@ class StoredEvent(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     specversion: Literal["1.0"] = "1.0"
-    id: str = Field(pattern=r"^[CL][1-9][0-9]*$")
+    id: str = Field(pattern=r"^L[1-9][0-9]*$")
     type: str = Field(pattern=rf"^{PREFIX}")
     source: str
     subject: str | None = None
     time: AwareDatetime
     by: Actor
-    agent: str | None = None
     round: int | None = None
     data: dict[str, Any]
 
@@ -69,7 +68,6 @@ def encode(event: Event, source: str) -> str:
         subject=event.slice,
         time=event.time,
         by=event.by,
-        agent=event.agent,
         round=event.round,
         data=adapter(type(event.data)).dump_python(event.data, exclude_none=True),
     )
@@ -83,15 +81,12 @@ def decode(line: bytes) -> Event:
     except ValidationError as error:
         raise AtelierError(problems(error)) from None
     data = parse_data(stored.type.removeprefix(PREFIX), stored.data)
-    if not stored.id.startswith(data.id_prefix):
-        raise AtelierError(f"{stored.id} is not an id for {data.type}")
     return Event(
         stored.id,
         stored.time,
         stored.by,
         stored.subject,
         data,
-        stored.agent,
         stored.round,
     )
 

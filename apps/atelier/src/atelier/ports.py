@@ -3,12 +3,11 @@
 from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Protocol
 
 from atelier.domain.agents import AgentChoice
 from atelier.domain.assignment import Assignment
 from atelier.domain.checks import Outcome
-from atelier.domain.command import CommandRun
 from atelier.domain.errors import AtelierError
 from atelier.domain.events import Actor, Event
 from atelier.domain.loop import Loop
@@ -140,18 +139,6 @@ class LoopStore(Protocol):
         """Refuses when another process runs the agents of this slice."""
         ...
 
-    def stage_output(self, output: str) -> Path:
-        """Write what a command printed, without the secrets, before its event has an id."""
-        ...
-
-    def keep_output(self, event_id: str, staged: Path | None) -> None:
-        """Give an output to its event; only `change` may call it. None: it printed nothing."""
-        ...
-
-    def drop_output(self, staged: Path) -> None:
-        """Forget an output that no event took."""
-        ...
-
     @property
     def name(self) -> str: ...
 
@@ -181,26 +168,8 @@ class LoopStore(Protocol):
         ...
 
     def clean(self, slice_id: str) -> None:
-        """Remove the scratch folder of a slice, and the outputs that a dead process left."""
+        """Remove the scratch folder of a slice."""
         ...
-
-
-class AgentStore(Protocol):
-    """What we know of the agents that run now."""
-
-    def assign(self, agent: str, assignment: Assignment) -> None: ...
-
-    def assignment_of(self, agent: str) -> Assignment | None: ...
-
-    def release(self, agent: str) -> None:
-        """Its next commands are not about the assignment."""
-        ...
-
-    def keep_running(self, run: CommandRun, assignment: Assignment) -> None: ...
-
-    def running(self, agent: str) -> Sequence[tuple[CommandRun, Assignment]]: ...
-
-    def forget_running(self, runs: Sequence[CommandRun]) -> None: ...
 
 
 class Harness(Protocol):
@@ -214,20 +183,4 @@ class Harness(Protocol):
 
     def command(self, role: str, model: str | None, prompt: str) -> list[str]:
         """Starts an agent of that role that works alone until it ends."""
-        ...
-
-
-class HookReader(Protocol):
-    """Reads what a harness tells its hooks. Each reader declares the shape of its own payload."""
-
-    def read_command(self, payload: Any) -> CommandRun | None:
-        """The command of an agent that this payload reports, if it reports one."""
-        ...
-
-    def stopped_agent(self, payload: Any) -> str | None:
-        """The agent whose end this payload reports, if it reports one."""
-        ...
-
-    def finish(self, payload: Any, running: Sequence[CommandRun]) -> list[CommandRun]:
-        """How the background commands of a stopped agent ended, and what they printed."""
         ...

@@ -9,7 +9,6 @@ from atelier.domain.errors import AtelierError
 from atelier.domain.events import (
     Actor,
     AssignmentIssued,
-    CommandFinished,
     DecisionMade,
     Draft,
     EventData,
@@ -277,7 +276,6 @@ def test_the_loop_ends_when_nothing_is_open(story):
     story.add(end, slice=None)
     with refused("nothing follows loop.finished"):
         story.add(NoteAdded("late"))
-    story.add(CommandFinished("ls", "/", 0, 0), Actor.CODER)
 
 
 def test_checks_that_passed_count_only_for_their_commit_and_their_commands(story):

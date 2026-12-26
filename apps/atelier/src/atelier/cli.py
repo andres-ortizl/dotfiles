@@ -17,7 +17,6 @@ from atelier.domain.events import BY_HAND, Actor, Draft
 from atelier.domain.pull_request import parse_reference
 from atelier.domain.redaction import Redactor, known_secrets
 from atelier.domain.report import CoderReport, ReviewerReport
-from atelier.infrastructure.agent_folder import AgentFolder, state_folder
 from atelier.infrastructure.agent_runner import ProgramRunner
 from atelier.infrastructure.event_format import data_class, encode, parse_data
 from atelier.infrastructure.git import GitRepository
@@ -29,7 +28,7 @@ from atelier.infrastructure.repository_rules import load_rules, rules_folder
 from atelier.infrastructure.role_files import install_roles
 from atelier.infrastructure.shell import Bash
 from atelier.rendering.assignment import assignment_text
-from atelier.rendering.events import command_line, entry_line
+from atelier.rendering.events import entry_line
 from atelier.rendering.loop_status import loop_json, loop_page, print_loop
 from atelier.rendering.pull_requests import assessment_json, print_assessments
 from atelier.usecases.assign import assign
@@ -37,7 +36,7 @@ from atelier.usecases.check_pull_requests import (
     check_pull_requests,
     wait_for_pull_requests,
 )
-from atelier.usecases.queries import Entry, search_commands, search_events
+from atelier.usecases.queries import Entry, search_events
 from atelier.usecases.record_events import record_events
 from atelier.usecases.rehearse import rehearse, slices_to_rehearse
 from atelier.usecases.run import Run, run_slices
@@ -165,7 +164,7 @@ def log(
         bool, typer.Option("--json", help="Print the events as JSON, one per line")
     ] = False,
 ) -> None:
-    """Print the events of a loop, oldest first, without the commands: `atelier commands` has them."""
+    """Print the events of a loop, oldest first."""
     if event_type:
         data_class(event_type)
     folder = open_loop(loop)
@@ -179,38 +178,6 @@ def log(
     )
     for entry in entries:
         print(encode(entry.event, folder.source) if as_json else entry_line(entry))
-
-
-@app.command(epilog="Example: atelier commands <loop> --slice S3 --failed")
-def commands(
-    loop: LoopArgument,
-    slice_name: Annotated[
-        str | None, typer.Option("--slice", help="Only this slice (id or number)")
-    ] = None,
-    by: Annotated[
-        Actor | None, typer.Option("--by", help="Only the agents with this role")
-    ] = None,
-    text: Annotated[
-        str | None, typer.Option("--text", help="Only commands that contain this text")
-    ] = None,
-    failed: Annotated[
-        bool, typer.Option("--failed", help="Only an exit code that is not 0, or none")
-    ] = False,
-    as_json: Annotated[
-        bool, typer.Option("--json", help="Print the events as JSON, one per line")
-    ] = False,
-) -> None:
-    """Print the shell commands that the agents ran, oldest first.
-
-    The output of C12 is in <loop>/outputs/C12.txt. --failed also gives a `grep` that found nothing,
-    because its exit code is 1.
-    """
-    folder = open_loop(loop)
-    found = search_commands(
-        folder.load(), slice_name=slice_name, by=by, text=text, only_failed=failed
-    )
-    for event in found:
-        print(encode(event, folder.source) if as_json else command_line(event))
 
 
 SliceArgument = Annotated[
@@ -482,7 +449,6 @@ def land_command(
         print(entry_line(Entry(event, None)))
     for line in waiting:
         print(f"waits: {line}")
-    AgentFolder(state_folder(), Redactor()).forget_old()
 
 
 @app.command(

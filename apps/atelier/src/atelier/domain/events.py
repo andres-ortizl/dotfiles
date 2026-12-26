@@ -56,7 +56,6 @@ class Text:
 @dataclass(frozen=True)
 class EventData(Text):
     type: ClassVar[str]
-    id_prefix: ClassVar[str] = "L"
 
 
 @dataclass(frozen=True)
@@ -108,24 +107,6 @@ class NoteAdded(EventData):
     type = "note.added"
     text: str
     evidence: str | None = None
-
-
-@dataclass(frozen=True)
-class CommandFinished(EventData):
-    """A shell command of an agent; `exit` is None when nobody knows how it ended.
-
-    Its output is in the loop, under the id of the event, unless `output_lines` is 0.
-    `task` names a command in the background. A later event with the same task corrects it.
-    """
-
-    type = "command.finished"
-    id_prefix = "C"
-    command: str
-    cwd: str
-    output_lines: int
-    exit: int | None = None
-    seconds: float | None = None
-    task: str | None = None
 
 
 @dataclass(frozen=True)
@@ -255,7 +236,6 @@ BY_CODE: dict[str, type[EventData]] = {
     for data in (
         RehearsalFinished,
         AssignmentIssued,
-        CommandFinished,
         ReportRejected,
         ReportSubmitted,
         SliceStopped,
@@ -273,7 +253,6 @@ class Draft:
     data: EventData
     by: Actor
     slice: str | None = None
-    agent: str | None = None
     round: int | None = None
 
 
@@ -284,7 +263,6 @@ class Event:
     by: Actor
     slice: str | None
     data: EventData
-    agent: str | None = None
     round: int | None = None
 
     @property

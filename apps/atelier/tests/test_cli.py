@@ -1,15 +1,9 @@
 """The whole command, with a `gh` that is a shell script."""
 
 import json
-from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-
-from atelier.domain.events import Actor, CommandFinished, Draft
-from atelier.domain.redaction import Redactor
-from atelier.infrastructure.loop_folder import LoopFolder
-from atelier.usecases.record_events import record_events
 
 HEAD = "a" * 40
 
@@ -193,42 +187,11 @@ def test_log_refuses_a_filter_that_can_match_nothing(loop, atelier):
     assert "no event L99" in atelier("log", loop, "--id", "L99")[2]
 
 
-def test_commands_have_their_own_view(loop, atelier):
-    folder = LoopFolder(Path(loop), Redactor())
-    runs = [
-        ("make test", 2, Actor.CODER, 12.34),
-        ("rg nothing", None, Actor.REVIEWER, None),
-    ]
-    drafts = [
-        Draft(CommandFinished(command, "/r", 3, code, seconds), by, "S1", "a1", 2)
-        for command, code, by, seconds in runs
-    ]
-    drafts.append(Draft(CommandFinished("ls", "/r", 0, 0), Actor.CODER, "S2", "a2", 1))
-    record_events(drafts, folder, lambda: datetime(2026, 12, 25, 12, tzinfo=UTC))
-
-    lines = atelier("commands", loop, "--slice", "S1")[1].splitlines()
-    assert [line.partition("S1-first ")[2] for line in lines] == [
-        "coder round 2: exit 2, 12.3 s, 3 lines: make test",
-        "reviewer round 2: no exit code, 3 lines: rg nothing",
-    ]
-    for filters, ids in (
-        (["--failed"], ["C1", "C2"]),
-        (["--by", "coder"], ["C1", "C3"]),
-        (["--text", "ls"], ["C3"]),
-    ):
-        _, out, _ = atelier("commands", loop, "--json", *filters)
-        assert [json.loads(line)["id"] for line in out.splitlines()] == ids
-
-    assert "command.finished" not in atelier("log", loop)[1]
-    assert "- C1 " in atelier("log", loop, "--id", "C1")[1]
-    assert atelier("log", loop, "--type", "command.finished")[1].count("\n") == 3
-
-
-def test_nobody_records_a_command_by_hand(loop, atelier):
-    fields = ("command=true", "cwd=/r", "output_lines=0", "exit=0")
-    code, _, err = atelier("record", loop, "command.finished", "--slice", "S1", *fields)
+def test_nobody_records_by_hand_what_the_program_states(loop, atelier):
+    fields = ("pr=o/r#1", "commit=a")
+    code, _, err = atelier("record", loop, "pr.merged", "--slice", "S1", *fields)
     assert code == 1 and "never recorded by hand" in err
-    assert "command.finished" not in atelier("record", "--help")[1]
+    assert "pr.merged" not in atelier("record", "--help")[1]
 
 
 def test_record_help_lists_the_types_with_their_fields(atelier):
@@ -239,6 +202,6 @@ def test_record_help_lists_the_types_with_their_fields(atelier):
 
 def test_help(atelier):
     assert "run-at-sha" in atelier()[1]
-    for command in ("record", "log", "commands", "status", "pr", "run-at-sha"):
+    for command in ("record", "log", "status", "pr", "run-at-sha"):
         code, out, _ = atelier(command, "--help")
         assert code == 0 and out.count("Example:") == 1

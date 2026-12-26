@@ -1,7 +1,6 @@
 """Where a loop is, from its events and a host in memory."""
 
 import json
-import os
 
 import pytest
 from conftest import MemoryHost, pull_request
@@ -143,8 +142,6 @@ def test_only_a_merged_pr_lands(story, folder, now):
         story.add(PrOpened(f"o/r#{slice[1]}"), slice=slice)
     folder.extend(lambda _: story.loop.events)
     scratch = folder.scratch("S1-first")
-    stale = folder.stage_output("left by a dead process")
-    os.utime(stale, (0, 0))
     host = MemoryHost(
         [pull_request(1, state=State.MERGED, merge_commit="m1"), pull_request(3)]
     )
@@ -152,7 +149,7 @@ def test_only_a_merged_pr_lands(story, folder, now):
     assert [event.data for event in events] == [PrMerged("o/r#1", "m1")]
     assert waiting == ["S3-third: #3 is open"]
     assert folder.load().progress("S1").state == "merged"
-    assert not scratch.exists() and not stale.exists()
+    assert not scratch.exists()
     assert land(["S1"], folder, host, lambda: now)[1] == [
         "S1-first is merged, so it has no PR to land"
     ]

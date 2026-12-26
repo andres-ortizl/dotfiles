@@ -10,30 +10,6 @@
         ]
       }
     ],
-    "PostToolUse": [
-      {
-        "hooks": [
-          {
-            "command": "/Users/andrew/.local/bin/atelier-hook claude",
-            "timeout": 30,
-            "type": "command"
-          }
-        ],
-        "matcher": "^Bash$"
-      }
-    ],
-    "PostToolUseFailure": [
-      {
-        "hooks": [
-          {
-            "command": "/Users/andrew/.local/bin/atelier-hook claude",
-            "timeout": 30,
-            "type": "command"
-          }
-        ],
-        "matcher": "^Bash$"
-      }
-    ],
     "SessionEnd": [
       {
         "hooks": [
@@ -65,15 +41,6 @@
             "type": "command"
           }
         ]
-      },
-      {
-        "hooks": [
-          {
-            "command": "/Users/andrew/.local/bin/atelier-hook claude",
-            "timeout": 30,
-            "type": "command"
-          }
-        ]
       }
     ],
     "SubagentStart": [
@@ -97,15 +64,6 @@
           }
         ],
         "matcher": "^(coder|reviewer|explorer)$"
-      },
-      {
-        "hooks": [
-          {
-            "command": "/Users/andrew/.local/bin/atelier-hook claude",
-            "timeout": 30,
-            "type": "command"
-          }
-        ]
       }
     ],
     "UserPromptSubmit": [

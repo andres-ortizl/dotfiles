@@ -135,7 +135,7 @@ def test_a_loop_stores_no_secret(folder, now):
         Draft(NoticeRaised("DB_PASSWORD=hunterhunter", Scope.REPO), Actor.USER),
     ]
     events = record_events(drafts, folder, lambda: now)
-    folder.keep_output("C1", folder.stage_output("plain words here\n"))
+    folder.keep_log("S1-first", "agent.log", "plain words here\n")
     files = [path.read_text() for path in folder.path.rglob("*") if path.is_file()]
     assert not any("plain words" in text or "hunter" in text for text in files)
     assert tuple(events) == folder.load().events

@@ -82,10 +82,9 @@ class MemoryHost:
 
 @pytest.fixture(autouse=True)
 def own_environment(tmp_path, monkeypatch):
-    """Nothing of the person who runs the tests: colours, rules of their repositories, state."""
+    """Nothing of the person who runs the tests: colours, rules of their repositories."""
     monkeypatch.delenv("NO_COLOR", raising=False)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
 
 
 @pytest.fixture(scope="session")

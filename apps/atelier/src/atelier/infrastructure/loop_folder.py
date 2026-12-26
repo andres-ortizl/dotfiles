@@ -1,13 +1,11 @@
 import fcntl
 import shutil
 import sys
-import time
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
 from io import FileIO
 from pathlib import Path
-from uuid import uuid4
 
 from atelier.domain.checks import Outcome
 from atelier.domain.errors import AtelierError
@@ -32,7 +30,6 @@ class LoopFolder:
         self.path = path.resolve()
         self.redactor = redactor
         self.log = self.path / "events.jsonl"
-        self.outputs = self.path / "outputs"
         self.source = f"/{self.repository}/loops/{self.path.name}"
 
     def load(self) -> Loop:
@@ -79,29 +76,6 @@ class LoopFolder:
                 raise AtelierError("another `atelier run` works on it") from None
             yield
 
-    def stage_output(self, output: str) -> Path:
-        clean = self.redactor.text(output)
-        staged = self.outputs / f".{uuid4()}"
-        try:
-            self.outputs.mkdir(exist_ok=True)
-            staged.write_text(clean, encoding="utf-8")
-        except OSError as error:
-            if self.outputs.is_dir():
-                staged.unlink(missing_ok=True)
-            raise AtelierError(f"cannot use {self.outputs}: {error.strerror}") from None
-        return staged
-
-    def keep_output(self, event_id: str, staged: Path | None) -> None:
-        """A run that died here can have left a file with this id."""
-        path = self.outputs / f"{event_id}.txt"
-        if staged:
-            staged.replace(path)
-        else:
-            path.unlink(missing_ok=True)
-
-    def drop_output(self, staged: Path) -> None:
-        staged.unlink(missing_ok=True)
-
     @property
     def name(self) -> str:
         return self.path.name
@@ -136,10 +110,6 @@ class LoopFolder:
 
     def clean(self, slice_id: str) -> None:
         shutil.rmtree(self.path / "scratch" / slice_id, ignore_errors=True)
-        yesterday = time.time() - 24 * 3600
-        for staged in self.outputs.glob(".*"):
-            if staged.stat().st_mtime < yesterday:
-                staged.unlink(missing_ok=True)
 
     @property
     def repository(self) -> str:

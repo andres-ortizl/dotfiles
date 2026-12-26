@@ -5,8 +5,8 @@ set -euo pipefail
 input=$(cat)
 [ "$(jq -r '.stop_hook_active // false' <<<"$input")" = true ] && exit 0
 # An agent with an assignment of a loop hands its report to `atelier submit`, which checks it.
-agent=$(jq -r '.agent_id // ""' <<<"$input")
-[ -n "$agent" ] && [ -d "${XDG_STATE_HOME:-$HOME/.local/state}/atelier/agents/$agent" ] && exit 0
+transcript=$(jq -r '.agent_transcript_path // ""' <<<"$input")
+[ -f "$transcript" ] && grep -qE 'Assignment: [^ ]+, (coder|reviewer), round [0-9]+, loop /' "$transcript" && exit 0
 
 report=$(jq -r '.last_assistant_message // ""' <<<"$input")
 ending=$(tail -c 1500 <<<"$report")

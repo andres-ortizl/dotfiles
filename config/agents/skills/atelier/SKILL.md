@@ -11,7 +11,7 @@ A loop is one folder, `~/.artifacts/<repo>/loops/<name>/`. `<repo>` is the name 
 |---|---|---|
 | `plan.md` | the goal, the locked decisions and the slices with their checks | you; the user approves it |
 | `events.jsonl` | every fact of the loop, one event per line | only the `atelier` program |
-| `reports/`, `evidence/`, `outputs/` | the reports of the agents, and what the checks and the commands printed | only the `atelier` program |
+| `reports/`, `evidence/` | the reports of the agents, and what the checks printed | only the `atelier` program |
 | `scratch/` | files that nobody keeps | the agents |
 
 Never edit the files of the program. The state of a slice is worked out from the events, so nobody writes it down.
@@ -28,7 +28,6 @@ Never edit the files of the program. The state of a slice is worked out from the
 | hand in a report | the command that the assignment prints |
 | write a fact by hand | `atelier record <loop> <type> --slice <id> field=value...`; `--help` has the types |
 | read the facts | `atelier log <loop>` (`--type`, `--slice`, `--open`, `--since`, `--id L12`) |
-| read the commands that the agents ran | `atelier commands <loop>` (`--slice`, `--by`, `--text`, `--failed`) |
 | close the slices whose PRs merged | `atelier land <loop>` |
 | show that a new test fails on older code | `atelier run-at-sha <worktree> <sha> -- <pytest arguments>` |
 
@@ -135,6 +134,6 @@ When the user says that something merged:
 
 The last step of every loop. Follow the `retro` skill. What a loop adds:
 
-1. Its evidence is `atelier log <loop> --type notice.raised --open`, the decisions, the follow-ups and `atelier commands <loop> --failed`.
+1. Its evidence is `atelier log <loop> --type notice.raised --open`, the decisions, the follow-ups and the reports with a check that failed (`--type report.rejected`).
 2. Close each notice and follow-up: `atelier record <loop> item.closed closes=L12 result=used ref=<where>`. The other results are `fixed`, `issue` and `dup` (with `ref`), and `dropped` (with `why`).
 3. Record `loop.finished --slice plan retro="..."`. The program refuses it while something is open.
