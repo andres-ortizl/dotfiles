@@ -29,7 +29,6 @@ class SliceStatus:
     followups: int
     next: str
     after: tuple[str, ...]
-    """The slices that it waits for, empty when the plan names one that is not in it."""
     question: str
     """What only the user can answer now, empty when nothing waits for them."""
 
@@ -54,7 +53,7 @@ def loop_status(loop: Loop) -> LoopStatus:
                 progress.last(ReviewFinished),
                 count_open(loop, FollowupOpened, progress.slice.id),
                 next_step(loop, progress),
-                known_dependencies(loop, progress.slice.id),
+                tuple(loop.plan.dependencies(progress.slice.id)),
                 question(progress),
             )
         )
@@ -93,14 +92,6 @@ def count_open(loop: Loop, shape: type, slice_id: str | None = None) -> int:
         and slice_id in (None, event.slice)
         for event in loop.events
     )
-
-
-def known_dependencies(loop: Loop, slice_id: str) -> tuple[str, ...]:
-    """The state of a loop must show even when its plan says something like `S1-S4`."""
-    try:
-        return tuple(loop.plan.dependencies(slice_id))
-    except AtelierError:
-        return ()
 
 
 def question(progress: Progress) -> str:

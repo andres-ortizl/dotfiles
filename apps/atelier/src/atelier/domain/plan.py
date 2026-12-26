@@ -128,6 +128,10 @@ class Plan:
     def dependencies(self, slice_id: str) -> list[str]:
         text = self.slices[slice_id].text("Depends on")
         names = re.findall(r"\bS\d+[a-z0-9-]*", text)
+        if text and not names:
+            raise AtelierError(
+                f"{slice_id} depends on `{text}`; write the ids of the slices, or none"
+            )
         return list(dict.fromkeys(map(self.slice_id, names)))
 
     def new_files(self, slice_id: str) -> set[str]:

@@ -186,16 +186,13 @@ def test_a_plan_is_a_tree_even_when_its_order_is_wrong():
         assert "After S1 and S2" in page and 'class="at-loop"' not in page
 
 
-def test_a_loop_shows_its_state_when_a_dependency_is_not_a_slice():
+def test_a_dependency_that_is_not_a_slice_is_refused_when_the_plan_is_shown():
     text = "### S1-a: One\n### S2-b: Two\n- **Depends on:** {}\n"
-    for written, shown in (
-        ("S1 (S1 adds the table)", "After S1<"),
-        ("S9", "After S9<"),
-        ("S1-S4", "After S1-S4<"),
-        ("every other slice", "After every other slice<"),
-    ):
-        status = loop_status(Loop(parse_plan(text.format(written))))
-        assert shown in loop_page("epic", status, "now")
+    for written in ("S9", "S1-S4", "every other slice"):
+        with pytest.raises(AtelierError, match="no slice|write the ids"):
+            loop_status(Loop(parse_plan(text.format(written))))
+    status = loop_status(Loop(parse_plan(text.format("S1 (S1 adds the table)"))))
+    assert "After S1<" in loop_page("epic", status, "now")
 
 
 def test_the_page_never_replaces_its_data(atelier, tmp_path):
