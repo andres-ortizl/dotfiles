@@ -38,14 +38,7 @@ Claude Code, Pi and OpenCode share one set of rules, [`AGENTS.md`](AGENTS.md).
 Agents show their work with these components. An agent writes only the data, as events of
 [AG-UI](https://docs.ag-ui.com/introduction), and atelier chooses the form. `atelier render --examples` prints data to copy.
 
-<p>
-<picture><source media="(prefers-color-scheme: dark)" srcset="data/readme/decision-dark.png"><img src="data/readme/decision-light.png" width="238" alt="A decision with two options and the recommended one marked"></picture>
-<picture><source media="(prefers-color-scheme: dark)" srcset="data/readme/comparison-dark.png"><img src="data/readme/comparison-light.png" width="238" alt="Bars of three search times, before and after"></picture>
-<picture><source media="(prefers-color-scheme: dark)" srcset="data/readme/trend-dark.png"><img src="data/readme/trend-light.png" width="238" alt="A line of the size of an index over five weeks"></picture>
-<picture><source media="(prefers-color-scheme: dark)" srcset="data/readme/history-dark.png"><img src="data/readme/history-light.png" width="238" alt="Three moments of a job with the verdict of each review"></picture>
-<picture><source media="(prefers-color-scheme: dark)" srcset="data/readme/closing-dark.png"><img src="data/readme/closing-light.png" width="238" alt="A closing note: changed, checked and not checked"></picture>
-<picture><source media="(prefers-color-scheme: dark)" srcset="data/readme/plan-dark.png"><img src="data/readme/plan-light.png" width="238" alt="The tree of a plan with two slices"></picture>
-</p>
+<picture><source media="(prefers-color-scheme: dark)" srcset="data/readme/components-dark.png"><img src="data/readme/components-light.png" width="100%" alt="Six components: a decision with the recommended option marked, bars of three search times before and after, a line of the size of an index with its peak, three moments of a job with the verdict of each review, a closing note, and the tree of a plan with two slices"></picture>
 
 `atelier --help` explains the order of the commands.
 
