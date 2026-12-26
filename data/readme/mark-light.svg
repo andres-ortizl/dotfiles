@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 88 64">
+  <g fill="none" stroke="#1f2328" stroke-width="4" stroke-linecap="butt" stroke-linejoin="miter">
+    <path d="M6 60V30A24 24 0 0 1 30 6H60"/>
+    <path d="M18 60V30A12 12 0 0 1 30 18H60"/>
+    <path d="M30 60V30H60"/>
+  </g>
+</svg>

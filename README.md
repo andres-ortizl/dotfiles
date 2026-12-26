@@ -1,19 +1,79 @@
-# Dotfiles
+<picture><source media="(prefers-color-scheme: dark)" srcset="data/readme/dotfiles-dark.svg"><img src="data/readme/dotfiles-light.svg" width="728" alt="Dotfiles"></picture>
 
-![CI](https://github.com/andres-ortizl/dotfiles/actions/workflows/tests.yml/badge.svg)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-
-One repository for my machines: **macOS**, **Arch Linux** with Hyprland, and a home server. It also holds
+One repository for my machines: macOS, Arch Linux with Hyprland, and a home server. It also holds
 the rules and the tools of my coding agents. [Dotbot](https://github.com/anishathalye/dotbot) links every
 file into place, so an edit here works at once.
 
-![Tiled windows on Hyprland](data/screenshots/workspace-tiled.png)
+[Install](#install) · [Change something](#change-something) · [CI](https://github.com/andres-ortizl/dotfiles/actions/workflows/tests.yml) · [MIT](LICENSE)
 
-## Install
+![Clean desktop on Hyprland](data/screenshots/desktop-clean.png)
+
+## <picture><source media="(prefers-color-scheme: dark)" srcset="data/readme/mark-dark.svg"><img src="data/readme/mark-light.svg" width="22" alt=""></picture>What is where
+
+| Folder | What it has |
+|---|---|
+| [`config/`](config/) | One folder per [application](#the-desktops) |
+| [`config/agents/`](config/agents/) | Roles, skills and models of the [coding agents](#coding-agents) |
+| [`shell/`](shell/) | Aliases, functions and environment variables of Zsh |
+| [`apps/`](apps/) | My own programs: [`atelier`](apps/atelier) and [`soloist-tui`](apps/soloist-tui/README.md) |
+| [`bin/`](bin/) | Scripts to maintain this repository |
+| [`os/`](os/) | Packages and setup of each system, and the [home server](#home-server) |
+| [`.mac-conf.yml`](.mac-conf.yml)<br>[`.arch-conf.yml`](.arch-conf.yml) | [Which file goes where](#install) on each system |
+
+## <picture><source media="(prefers-color-scheme: dark)" srcset="data/readme/mark-dark.svg"><img src="data/readme/mark-light.svg" width="22" alt=""></picture>Coding agents
+
+Claude Code, Pi and OpenCode share one set of rules, [`AGENTS.md`](AGENTS.md).
+
+<a href="apps/atelier"><picture><source media="(prefers-color-scheme: dark)" srcset="data/readme/atelier-dark.svg"><img src="data/readme/atelier-light.svg" width="146" alt="atelier"></picture></a>
+
+[`atelier`](apps/atelier) is the program that runs them:
+
+| Part | What it does |
+|---|---|
+| Roles | It writes `explorer`, `coder` and `reviewer` once for every harness, from `config/agents/roles/`. |
+| Loops | A loop is a job with a plan that I approve, cut into slices. Each slice gets a coder and a reviewer, and every fact goes to one event log. |
+| Pull requests | `atelier pr owner/repo#12` says what blocks a PR: CI, reviews and open threads. |
+| Pages | `atelier render` draws a decision, a comparison or a trend from plain data. |
+
+`atelier --help` explains the order of the commands.
+
+## <picture><source media="(prefers-color-scheme: dark)" srcset="data/readme/mark-dark.svg"><img src="data/readme/mark-light.svg" width="22" alt=""></picture>The desktops
+
+| | macOS | Arch Linux |
+|---|---|---|
+| Windows | AeroSpace, with JankyBorders | Hyprland, configured in Lua |
+| Bar and panels | - | Waybar and Quickshell |
+| Launcher | Raycast | Vicinae |
+| Terminal | Ghostty | Ghostty |
+| Shell | Zsh with Zim, Starship and Atuin | the same |
+| Editors | Zed, Micro and Neovim | the same |
+| Keyboard | Karabiner-Elements | xkb |
+
+| Part | On Arch Linux |
+|---|---|
+| Theme | Catppuccin Mocha. Matugen takes the accents from the wallpaper. |
+| Night shift | Hyprsunset warms the screen from 19:00 to 06:00 and stops for fullscreen windows. |
+| Music | `SUPER+M` opens Spotify in a scratchpad, themed with Spicetify. Waybar has the controls. |
+| Sound | The volume module of Waybar opens a panel to change the output. |
+| Pi Beacon | Waybar shows what the Pi agents are doing. |
+
+[`soloist-tui`](apps/soloist-tui/README.md) is a terminal client for Spotify Soloist, written in Rust.
+
+<details>
+<summary>More screenshots</summary>
+
+![Tiled windows on Hyprland](data/screenshots/workspace-tiled.png)
+![System information in Ghostty](data/screenshots/terminal-neofetch.png)
+![btop in Ghostty](data/screenshots/terminal-btop.png)
+
+</details>
+
+## <picture><source media="(prefers-color-scheme: dark)" srcset="data/readme/mark-dark.svg"><img src="data/readme/mark-light.svg" width="22" alt=""></picture>Install
 
 You need `git` and `git-lfs`. Install [`uv`](https://docs.astral.sh/uv/) too if you want atelier; without it, the
 installer skips atelier.
 
+> [!WARNING]
 > **The installer replaces existing files** at the paths in `.mac-conf.yml` or `.arch-conf.yml`, such as
 > `~/.zshrc` and `~/.gitconfig`. Copy what you want to keep first.
 
@@ -26,7 +86,8 @@ cd ~/code/dotfiles
 It finds the operating system, links the files, installs atelier and turns on the git hooks. Run it again after
 you add a file or pull a change that adds one. `./install --apps` installs only the programs in `apps/`.
 
-Packages are separate:
+<details>
+<summary>Packages are separate</summary>
 
 ```bash
 # macOS
@@ -37,77 +98,15 @@ paru -S --needed - < os/archlinux/packages/base.list
 paru -S --needed - < os/archlinux/packages/hypr-desktop.list
 ```
 
-## What is where
-
-| Folder | What it has |
-|---|---|
-| `config/` | One folder per application |
-| `config/agents/` | Roles, skills and models of the coding agents |
-| `shell/` | Aliases, functions and environment variables of Zsh |
-| `apps/` | My own programs: `atelier` and `soloist-tui` |
-| `bin/` | Scripts to maintain this repository |
-| `os/` | Packages and setup of each system, and the home server |
-| `.mac-conf.yml`, `.arch-conf.yml` | Which file goes where on each system |
-
-## Coding agents
-
-```
-╭────────
-│ ╭──────  atelier
-│ │ ╭────
-│ │ │ ┌──
-```
-
-Claude Code, Pi and OpenCode share one set of rules, [`AGENTS.md`](AGENTS.md).
-
-[`atelier`](apps/atelier) is the program that runs them:
-
-- **Roles.** It writes `explorer`, `coder` and `reviewer` once for every harness, from `config/agents/roles/`.
-- **Loops.** A loop is a job with a plan that I approve, cut into slices. Each slice gets a coder and a reviewer,
-  and every fact goes to one event log.
-- **Pull requests.** `atelier pr owner/repo#12` says what blocks a PR: CI, reviews and open threads.
-- **Pages.** `atelier render` draws a decision, a comparison or a trend from plain data.
-
-`atelier --help` explains the order of the commands.
-
-## The desktops
-
-| | macOS | Arch Linux |
-|---|---|---|
-| Windows | AeroSpace, with JankyBorders | Hyprland, configured in Lua |
-| Bar and panels | - | Waybar and Quickshell |
-| Launcher | Raycast | Vicinae |
-| Terminal | Ghostty | Ghostty |
-| Shell | Zsh with Zim, Starship and Atuin | the same |
-| Editors | Zed, Micro and Neovim | the same |
-| Keyboard | Karabiner-Elements | xkb |
-
-On Arch Linux:
-
-- **Theme.** Catppuccin Mocha. Matugen takes the accents from the wallpaper.
-- **Night shift.** Hyprsunset warms the screen from 19:00 to 06:00 and stops for fullscreen windows.
-- **Music.** `SUPER+M` opens Spotify in a scratchpad, themed with Spicetify. Waybar has the controls.
-- **Sound.** The volume module of Waybar opens a panel to change the output.
-- **Pi Beacon.** Waybar shows what the Pi agents are doing.
-
-[`soloist-tui`](apps/soloist-tui/README.md) is a terminal client for Spotify Soloist, written in Rust.
-
-<details>
-<summary>More screenshots</summary>
-
-![Clean desktop](data/screenshots/desktop-clean.png)
-![System information in Ghostty](data/screenshots/terminal-neofetch.png)
-![btop in Ghostty](data/screenshots/terminal-btop.png)
-
 </details>
 
-## Home server
+## <picture><source media="(prefers-color-scheme: dark)" srcset="data/readme/mark-dark.svg"><img src="data/readme/mark-light.svg" width="22" alt=""></picture>Home server
 
 `os/homeserver/` is a Docker Compose stack behind Traefik and Authelia, with services such as Immich, Home
 Assistant, Pi-hole and Forgejo. `deploy.sh` deploys it, and `deploy.sh --check` only checks it. Secrets stay out
 of the repository.
 
-## Change something
+## <picture><source media="(prefers-color-scheme: dark)" srcset="data/readme/mark-dark.svg"><img src="data/readme/mark-light.svg" width="22" alt=""></picture>Change something
 
 1. Put the file in `config/<app>/`.
 2. Add its path to `.mac-conf.yml`, `.arch-conf.yml` or both.
@@ -116,10 +115,10 @@ of the repository.
 `help` in the shell lists every alias and function. `bin/validate-configs` checks the syntax of the
 configuration; the pre-commit hook runs it too.
 
-CI validates the configuration, runs `./install` on Ubuntu and macOS, and tests both apps. It deploys nothing.
+[CI](https://github.com/andres-ortizl/dotfiles/actions/workflows/tests.yml) validates the configuration, runs `./install` on Ubuntu and macOS, and tests both apps. It deploys nothing.
 
 Changes go straight to `master`, rebased onto `origin/master`.
 
-## License
+## <picture><source media="(prefers-color-scheme: dark)" srcset="data/readme/mark-dark.svg"><img src="data/readme/mark-light.svg" width="22" alt=""></picture>License
 
 [MIT](LICENSE)
