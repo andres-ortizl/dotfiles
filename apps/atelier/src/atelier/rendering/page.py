@@ -65,6 +65,9 @@ WORDS = {
         "beyond spread": "Beyond spread",
         "repeats": "Repeats",
         "readings": "readings",
+        "all readings": "Reference and repeats",
+        "point": "point",
+        "points": "points",
         "min": "min",
         "max": "max",
         "spread": "spread",
@@ -111,6 +114,9 @@ WORDS = {
         "beyond spread": "Supera la variación",
         "repeats": "Repeticiones",
         "readings": "lecturas",
+        "all readings": "Referencia y repeticiones",
+        "point": "punto",
+        "points": "puntos",
         "min": "mínimo",
         "max": "máximo",
         "spread": "variación",
@@ -317,7 +323,7 @@ def change_html(measure: Measure, words: dict[str, str]) -> str:
     if difference is None:
         return label
     sign = "+" if difference > 0 else "\N{MINUS SIGN}" if difference < 0 else ""
-    written = escape(measure.with_unit(sign + number(abs(difference))))
+    written = escape(sign + amount_of_change(measure, abs(difference), words))
     if measure.is_better is not None:
         written += (
             f" <strong>{words['better' if measure.is_better else 'worse']}</strong>"
@@ -325,20 +331,32 @@ def change_html(measure: Measure, words: dict[str, str]) -> str:
     return f'<span class="at-diff">{written}</span> {label}'
 
 
+def amount_of_change(measure: Measure, amount: float, words: dict[str, str]) -> str:
+    """A change of a percentage is in points, because "+9 %" reads as a share of the first value."""
+    if measure.unit != "%":
+        return measure.with_unit(number(amount))
+    return f"{number(amount)} {words['point' if amount == 1 else 'points']}"
+
+
 def repeats_text(measure: Measure, words: dict[str, str]) -> str:
     repeats = measure.repeats or ()
     if len(repeats) > REPEATS:
+        # The spread has the reference, so the ends and the count have it too.
+        reference = measure.values[0]
+        readings = repeats if reference is None else (reference, *repeats)
+        label = words["repeats" if reference is None else "all readings"]
         listed = (
-            f"{len(repeats)} {words['readings']} \N{MIDDLE DOT} "
-            f"{words['min']} {number(min(repeats))} \N{MIDDLE DOT} "
-            f"{words['max']} {number(max(repeats))}"
+            f"{len(readings)} {words['readings']} \N{MIDDLE DOT} "
+            f"{words['min']} {number(min(readings))} \N{MIDDLE DOT} "
+            f"{words['max']} {number(max(readings))}"
         )
     else:
+        label = words["repeats"]
         listed = ", ".join(map(number, repeats))
-    text = f"{words['repeats']}: {listed}"
+    text = f"{label}: {listed}"
     if measure.spread is None:
         return text
-    spread = measure.with_unit(number(measure.spread))
+    spread = amount_of_change(measure, measure.spread, words)
     return f"{text} \N{MIDDLE DOT} {words['spread']} {spread}"
 
 
@@ -357,8 +375,11 @@ def states_html(states: States, words: dict[str, str]) -> str:
             f'<th scope="col">{escape(name)}</th>'
             for name in (*states.series, words["net"])
         )
+        title = f"{label} \N{MIDDLE DOT} {len(items)}"
+        # The characters of the label and of "A -> B", which a narrow list sets side by side.
+        width = len(title) + sum(map(len, states.series)) + 2
         head = (
-            f'<tr class="at-head"><th scope="col">{label} \N{MIDDLE DOT} {len(items)}{both}</th>'
+            f'<tr class="at-head" style="--at-head:{width}"><th scope="col">{title}{both}</th>'
             f"{columns}</tr>"
         )
         rows = "\n".join(state_row(item, states, words) for item in items)

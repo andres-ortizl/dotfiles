@@ -64,7 +64,7 @@
   {
     "activityType": "atelier.comparison",
     "content": {
-      "caption": "Median of 20 runs, in milliseconds. The steps run one after the other.",
+      "caption": "One run, in milliseconds. The steps run one after the other.",
       "items": [
         {
           "name": "Read the index",

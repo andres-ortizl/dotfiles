@@ -1,4 +1,5 @@
 import json
+import re
 from dataclasses import replace
 from pathlib import Path
 
@@ -501,3 +502,172 @@ def test_a_comparison_without_total_is_as_it_was(render):
         '<data value="320.0"><span class="at-sr">After: </span>320</data></li>\n'
         "</ol></figure>\n</section>\n</body>\n</html>\n"
     )
+
+
+def rows(page: str) -> list[list[tuple[str, str]]]:
+    """The class and the text of each cell, row by row, as a screen reader gets them."""
+    return [
+        [
+            (" ".join(re.findall(r'class="([^"]*)"', attributes)), plain(html))
+            for attributes, html in re.findall(r"<t[hd]([^>]*)>(.*?)</t[hd]>", row)
+        ]
+        for row in re.findall(r"<tr[^>]*>(.*?)</tr>", page, re.DOTALL)
+    ]
+
+
+def plain(html: str) -> str:
+    return " ".join(re.sub(r"<[^>]+>", "", html).split())
+
+
+def texts(page: str) -> list[str]:
+    return [" | ".join(text for _, text in row) for row in rows(page)]
+
+
+def measured(name: str, values: list, better: str = "lower", **more) -> dict:
+    return {"name": name, "values": values, "better": better, **more}
+
+
+def measures_page(render, items: list[dict], *options: str) -> str:
+    content = {"title": "a", "caption": "b", "series": ["Old", "New"], "items": items}
+    return render([activity("measures", content)], *options)[1]
+
+
+def test_the_page_of_measures_says_each_change(render):
+    seven = [10, 11, 12, 10, 11, 12, 10]
+    page = measures_page(
+        render,
+        [
+            measured("Time", [55, 62], unit="s", repeats=[54, 56, 55]),
+            measured("On time", [36, 38], "higher", of=40, repeats=[35, 36, 36]),
+            measured("Fuel", [8.6, None], unit="L"),
+            measured("Six", [3, 2], repeats=[1, 2, 3, 1, 2, 3]),
+            measured("Seven", [20, 15], repeats=seven),
+            measured("No reference", [None, 15], repeats=seven),
+        ],
+    )
+    assert texts(page)[1:] == [
+        "Time \N{DOWNWARDS ARROW} | Old 55 s | New 62 s | +7 s Worse Beyond spread",
+        "Repeats: 54, 56, 55 \N{MIDDLE DOT} spread 2 s",
+        "On time \N{UPWARDS ARROW} | Old 36 / 40 | New 38 / 40 | +2 Better Beyond spread",
+        "Repeats: 35, 36, 36 \N{MIDDLE DOT} spread 1",
+        "Fuel \N{DOWNWARDS ARROW} | Old 8.6 L | New Missing | No data",
+        "Six \N{DOWNWARDS ARROW} | Old 3 | New 2 | \N{MINUS SIGN}1 Within spread",
+        "Repeats: 1, 2, 3, 1, 2, 3 \N{MIDDLE DOT} spread 2",
+        "Seven \N{DOWNWARDS ARROW} | Old 20 | New 15 | \N{MINUS SIGN}5 Within spread",
+        (
+            "Reference and repeats: 8 readings \N{MIDDLE DOT} min 10 \N{MIDDLE DOT} "
+            "max 20 \N{MIDDLE DOT} spread 10"
+        ),
+        "No reference \N{DOWNWARDS ARROW} | Old Missing | New 15 | No data",
+        "Repeats: 7 readings \N{MIDDLE DOT} min 10 \N{MIDDLE DOT} max 12",
+    ]
+
+
+def test_a_percentage_changes_in_points(render):
+    items = [
+        measured("Share", [40, 49], "higher", unit="%", repeats=[41]),
+        measured("Other", [40, 41], unit="%"),
+    ]
+    english = texts(measures_page(render, items))
+    assert english[1].endswith("Old 40 % | New 49 % | +9 points Better Beyond spread")
+    assert english[2] == "Repeats: 41 \N{MIDDLE DOT} spread 1 point"
+    assert english[3].endswith("+1 point No repeats")
+    spanish = texts(measures_page(render, items, "--language", "es"))
+    assert "+9 puntos Mejor" in spanish[1] and spanish[2].endswith("variación 1 punto")
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"values": [True, 1]},
+        {"values": ["12", 1]},
+        {"repeats": [True]},
+        {"repeats": ["12"]},
+        {"of": True},
+        {"of": "16"},
+    ],
+)
+def test_a_measure_takes_only_numbers_as_numbers(render, change):
+    item = measured("n", [1, 1])
+    content = {
+        "title": "a",
+        "caption": "b",
+        "series": ["c", "d"],
+        "items": [{**item, **change}],
+    }
+    code, page, err = render([activity("measures", content)])
+    assert (code, page) == (1, "") and "valid" in err
+
+
+def test_the_page_of_states_marks_each_change(render):
+    content = {
+        "title": "a",
+        "caption": "b",
+        "series": ["Mon", "Tue"],
+        "order": [["Late"], ["Early"]],
+        "items": [
+            {"name": "North", "values": ["Late", "Early"]},
+            {"name": "East", "values": ["Early", "Late"]},
+            {"name": "West", "values": ["Late", None]},
+            {"name": "South", "values": ["Late", "Late"]},
+        ],
+    }
+    page = render([activity("states", content)])[1]
+    changed, steady = re.findall(r"<tbody([^>]*)>(.*?)</tbody>", page, re.DOTALL)
+    assert (changed[0], steady[0]) == ("", ' class="at-steady"')
+    assert rows(changed[1])[1:] == [
+        [
+            ("", "North"),
+            ("", "Mon Late"),
+            ("at-moved", "Tue Early"),
+            ("at-net", "Better"),
+        ],
+        [
+            ("", "East"),
+            ("", "Mon Early"),
+            ("at-moved", "Tue Late"),
+            ("at-net", "Worse"),
+        ],
+        [
+            ("", "West"),
+            ("", "Mon Late"),
+            ("at-moved", "Tue Missing"),
+            ("at-net", "Missing"),
+        ],
+    ]
+    assert rows(steady[1])[1:] == [
+        [("", "South"), ("", "Mon Late"), ("", "Tue Late"), ("at-net", "Same")]
+    ]
+
+
+def test_the_page_of_a_total_has_shares_and_one_pattern_for_each_part(render):
+    items = [
+        {"name": "Depot", "values": [24, 14]},
+        {"name": "Driving", "values": [48, 52]},
+        {"name": "Stops", "values": [24, 24]},
+    ]
+    content = {
+        "title": "a",
+        "caption": "b",
+        "series": ["April", "May"],
+        "total": "Trip time",
+        "items": items,
+    }
+    page = render([activity("comparison", content)])[1]
+    assert texts(page)[1:] == [
+        "Depot | 24 25% | 14 16%",
+        "Driving | 48 50% | 52 58%",
+        "Stops | 24 25% | 24 27%",
+        "Trip time | 96 100% | 90 100%",
+    ]
+    patterns = ["at-solid", "at-hatch", "at-open"]
+    swatches = re.findall(r'<th scope="row"><i class="([\w-]+)"[^>]*></i>(\w+)', page)
+    assert swatches == list(zip(patterns, ("Depot", "Driving", "Stops"), strict=True))
+    bands = re.findall(r'<span class="at-strip">(.*?)</span></div>', page)
+    for series, band in enumerate(bands):
+        drawn = re.findall(r'<i class="([\w-]+)" style="--at-value:([\d.]+)">', band)
+        assert drawn == [
+            (pattern, f"{item['values'][series]:.1f}")
+            for pattern, item in zip(patterns, items, strict=True)
+        ]
+    assert len(bands) == 2

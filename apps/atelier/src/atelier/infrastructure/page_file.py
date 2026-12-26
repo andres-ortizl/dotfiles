@@ -1,5 +1,6 @@
 """The data of a page: a JSON list of AG-UI events, https://docs.ag-ui.com/spec/1.0/events/activity.md"""
 
+import json
 from dataclasses import replace
 from functools import cache
 from pathlib import Path
@@ -63,7 +64,13 @@ def component(activity: Activity, folder: Path) -> Component:
     if kind not in SHAPES:
         raise AtelierError(f"unknown component '{kind}'; use {', '.join(SHAPES)}")
     try:
-        found = adapter(SHAPES[kind]).validate_python(activity.content)
+        shape = SHAPES[kind]
+        if shape is Measures:
+            # Strict, or true and "12" would be read as numbers. Only JSON keeps lists valid then.
+            text = json.dumps(activity.content)
+            found = adapter(shape).validate_json(text, strict=True)
+        else:
+            found = adapter(shape).validate_python(activity.content)
         if isinstance(found, Decision):
             options = tuple(with_image(option, folder) for option in found.options)
             return replace(found, options=options)

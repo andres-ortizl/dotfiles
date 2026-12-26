@@ -388,7 +388,7 @@
 
 /* Measures as a list: name and change, the two readings, the evidence. The same rules are below for
    long readings, because a container query cannot take a second width for them. */
-@container at-frame (max-width: 339px) {
+@container at-frame (width < 340px) {
   .at-kit .at-measures thead { position: absolute; clip-path: inset(50%); width: var(--at-hair); height: var(--at-hair); overflow: hidden }
   .at-kit .at-measures, .at-kit .at-measures tbody { display: block }
   .at-kit .at-measures tr {
@@ -425,6 +425,10 @@
   .at-kit .at-states.at-pair:not(.at-long) :is(.at-head th:last-child, .at-steady .at-head th:not(:first-child)) {
     position: absolute; clip-path: inset(50%); width: var(--at-hair); height: var(--at-hair); overflow: hidden;
   }
+  /* Its own line when the pair does not fit beside it: the basis turns huge, else it is nothing. */
+  .at-kit .at-states.at-pair:not(.at-long) .at-head th:first-child {
+    flex: 1 0 calc((var(--at-head) * 1ch + 2 * var(--at-s3) - 100%) * 999); min-width: max-content; max-width: 100%;
+  }
   .at-kit .at-states.at-pair:not(.at-long) .at-steady .at-head th:first-child { flex: 1 }
   .at-kit .at-states.at-pair:not(.at-long) .at-both { display: inline; float: right }
   .at-kit .at-states.at-pair:not(.at-long) .at-steady tr:not(.at-head)::after { display: none }
@@ -438,7 +442,7 @@
   .at-kit .at-parts thead th:not(:first-child) { width: calc((var(--at-digits) + 2) * 1ch) }
   .at-kit .at-parts .at-share { display: block }
 }
-@container at-frame (min-width: 340px) and (max-width: 620px) {
+@container at-frame (340px <= width <= 620px) {
   .at-kit .at-measures.at-long thead { position: absolute; clip-path: inset(50%); width: var(--at-hair); height: var(--at-hair); overflow: hidden }
   .at-kit .at-measures.at-long, .at-kit .at-measures.at-long tbody { display: block }
   .at-kit .at-measures.at-long tr {
@@ -460,7 +464,7 @@
   .at-kit .at-measures.at-long .at-evidence::after { display: none }
 }
 /* Two totals stand as columns where their bands would be too short to compare. */
-@container at-frame (min-width: 240px) and (max-width: 339px) {
+@container at-frame (240px <= width < 340px) {
   .at-kit .at-bands.at-stacks { grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0 }
   .at-kit .at-bands.at-stacks > div { display: flex; flex-direction: column-reverse; align-items: center; gap: var(--at-s2) }
   .at-kit .at-stacks .at-strip {
@@ -469,6 +473,6 @@
   }
   .at-kit .at-stacks .at-strip i { width: var(--at-s7); height: calc(var(--at-value) * var(--at-chart-height) / var(--at-max)) }
 }
-@container at-frame (max-width: 239px) {
+@container at-frame (width < 240px) {
   .at-kit :is(.at-bands, .at-parts i) { display: none }
 }
