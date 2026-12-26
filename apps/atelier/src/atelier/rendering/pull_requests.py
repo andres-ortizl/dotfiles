@@ -194,9 +194,11 @@ def pull_request_row(assessment: Assessment) -> str:
         ("Review", f"{pr.review.score}/5" if pr.review else "-"),
         ("Threads", str(pr.open_threads)),
     )
-    cells = "".join(f"<td>{named(name, value)}</td>" for name, value in readings)
+    cells = "".join(
+        f'<td role="cell">{named(name, value)}</td>' for name, value in readings
+    )
     blockers = escape(blocker_details(assessment))
     return (
-        f'<tr><th scope="row">{link(assessment)}<small>On {escape(pr.base)}</small></th>{cells}'
-        f'<td class="at-wide">{blockers}</td><td class="at-net">{state_mark(assessment.standing)}</td></tr>'
+        f'<tr role="row"><th role="rowheader" scope="row">{link(assessment)}<small>On {escape(pr.base)}</small></th>{cells}'
+        f'<td role="cell" class="at-wide">{blockers}</td><td role="cell" class="at-net">{state_mark(assessment.standing)}</td></tr>'
     )

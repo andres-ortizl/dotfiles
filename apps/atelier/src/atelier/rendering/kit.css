@@ -3,17 +3,16 @@
   --at-ink: var(--foreground, light-dark(#191a19, #f1f1ed));
   --at-paper: var(--background, light-dark(#fff, #121212));
   --at-quiet: color-mix(in srgb, var(--at-ink) 78%, var(--muted-foreground, var(--at-paper)));
-  --at-edge: var(--border, color-mix(in srgb, var(--at-ink) 22%, transparent));
+  --at-edge: var(--border, color-mix(in srgb, var(--at-ink) 17%, transparent));
   --at-sans: var(--font-sans, "Helvetica Neue", Arial, sans-serif);
   --at-mono: var(--font-mono, "SFMono-Regular", Menlo, monospace);
-  --at-small: 12px;
-  --at-text: 14px;
+  --at-small: .8125rem;
+  --at-text: .9375rem;
+  --at-title: 1.125rem;
   --at-normal: 400;
   --at-medium: 600;
-  --at-bold: 700;
   --at-reading: 1.45;
   --at-label: 1.5;
-  --at-caps: .09em;
   --at-measure: 68ch;
   --at-hair: 1px;
   --at-stroke: 2px;
@@ -21,7 +20,7 @@
   --at-rule: var(--at-hair) solid var(--at-edge);
   --at-mark: 14px;
   --at-half: 7px;
-  --at-letter-size: 24px;
+  --at-letter-size: 1.75rem;
   --at-s1: 2px;
   --at-s2: 4px;
   --at-s3: 8px;
@@ -30,18 +29,18 @@
   --at-s6: 24px;
   --at-s7: 32px;
   --at-row: 20px;
-  --at-time-compact: 48px;
-  --at-time-col: 56px;
-  --at-value-col: 64px;
-  --at-close-compact: 88px;
-  --at-label-col: 112px;
-  --at-state-col: 120px;
-  --at-event-col: 144px;
+  --at-time-compact: 3rem;
+  --at-time-col: 3.5rem;
+  --at-value-col: 4.25rem;
+  --at-close-compact: 5.5rem;
+  --at-label-col: 7rem;
+  --at-event-col: 9rem;
   --at-chart-height: 144px;
   --at-stop-shape: polygon(0 15%,15% 0,50% 35%,85% 0,100% 15%,65% 50%,100% 85%,85% 100%,50% 65%,15% 100%,0 85%,35% 50%);
   --at-done-shape: polygon(0 0,100% 0,100% 100%,0 100%,0 0,14% 14%,14% 86%,86% 14%,14% 14%);
   --at-check-shape: polygon(0 50%, 15% 35%, 38% 58%, 85% 11%, 100% 26%, 38% 88%);
   --at-name-width: 32%;
+  --at-inset: 6px;
   --at-bar-width: min(24%,24px);
   --at-heavy: 4px;
   --at-dash: 6px;
@@ -54,7 +53,6 @@
   padding-block: var(--at-s5) var(--at-s7);
 }
 
-/* Container queries use the same 620px boundary. CSS does not accept var() there. */
 .at-kit {
   container: at-frame / inline-size;
   color: var(--at-ink);
@@ -67,58 +65,60 @@
 .at-kit :where(h2,h3,p,ol,figure,dl,dd) { margin: 0 }
 .at-kit ol { list-style: none; padding: 0 }
 .at-kit :where(h2,h3) { text-wrap: balance }
-.at-kit :where(h2,th,dt,small,time,code,data,.at-state,.at-id,.at-round,.at-key,.at-scale) {
+.at-kit :where(time,code,.at-id) {
   font: var(--at-small)/var(--at-label) var(--at-mono);
 }
 .at-kit :where(th,dt,small,time,figcaption,.at-scale,.at-empty) { color: var(--at-quiet) }
+.at-kit :where(th,dt,small,.at-scale,.at-key,.at-guide,.at-state,.at-steady) { font-size: var(--at-small) }
+.at-kit :where(dt,.at-state,.at-key) { font-weight: var(--at-medium) }
 .at-kit h2 {
   border-top: var(--at-double) double;
   padding-block: var(--at-s3);
-  text-transform: uppercase;
-  letter-spacing: var(--at-caps);
-  font-weight: var(--at-bold);
+  font-size: var(--at-title);
+  line-height: 1.25;
+  font-weight: var(--at-medium);
   display: flex; align-items: center; gap: var(--at-s3);
 }
-.at-kit a { color: inherit }
+.at-kit a { display: inline-block; min-width: 24px; min-height: 24px; margin-block: -2px; color: inherit; text-underline-offset: .2em }
 .at-kit > :is(p,.at-guide) + :is(table,.at-tree,.at-empty) { margin-top: var(--at-s3) }
-.at-kit h2 svg { width: var(--at-s5); height: var(--at-s5); flex: none }
-.at-kit h3 { font: inherit; font-weight: var(--at-medium) }
+.at-kit h2 svg { width: 20px; height: 20px; flex: none }
+.at-kit h3 { font: inherit; font-weight: var(--at-medium); margin-bottom: var(--at-s2) }
 .at-kit :where(strong,b) { font-weight: var(--at-medium) }
-.at-kit :focus-visible { outline: var(--at-stroke) solid currentColor; outline-offset: var(--at-stroke) }
+.at-kit :focus-visible { outline: var(--at-stroke) solid currentColor; outline-offset: -2px }
 .at-kit .at-sr {
   position: absolute; clip-path: inset(50%); width: var(--at-hair); height: var(--at-hair); overflow: hidden;
 }
 .at-kit .at-empty { border-top: var(--at-rule); padding-block: var(--at-s3) }
 .at-kit :where(.at-options li,.at-log li,.at-close div,.at-branch) {
   display: grid; gap: var(--at-s3); align-items: baseline;
-  padding-block: var(--at-s2); border-top: var(--at-rule);
+  padding-block: var(--at-inset); border-top: var(--at-rule);
 }
-.at-kit .at-options li { padding-block: var(--at-s3) }
+.at-kit :where(.at-options,.at-log,.at-close,.at-tree) > :first-child { border-top: 0 }
 .at-kit :where(.at-options,.at-log,.at-close,.at-tree,.at-bars) * { min-width: 0 }
 
 /* Decisions */
-.at-kit :is(> p, figcaption, dd, .at-log p) { max-width: var(--at-measure) }
+.at-kit > p, .at-kit :is(figcaption, dd, .at-log p) { max-width: var(--at-measure) }
 .at-kit > p + p { margin-top: var(--at-s2) }
 .at-kit .at-options { margin-block: var(--at-s4) var(--at-s3) }
-.at-kit .at-options strong { font-weight: var(--at-normal) }
 .at-kit .at-options li { grid-template-columns: var(--at-letter-size) 1fr; gap: 0 var(--at-s4); align-items: start }
 .at-kit .at-letter {
   display: grid; place-items: center; grid-row: span 2;
   width: var(--at-letter-size); height: var(--at-letter-size); border: var(--at-stroke) solid;
-  font: var(--at-bold) var(--at-text)/1 var(--at-mono);
+  font-weight: var(--at-medium);
 }
-.at-kit .at-pick .at-letter, .at-kit .at-action, .at-kit .at-verdict {
+.at-kit :is(.at-pick .at-letter,.at-action,.at-verdict,.at-blocked,[data-result="worse"]),
+.at-kit:has(.at-action) .at-guide span:first-child {
   background: var(--at-ink); color: var(--at-paper); border-color: var(--at-ink);
 }
 .at-kit .at-options li > p { color: var(--at-quiet); grid-column: 2 }
-.at-kit .at-visual { --at-letter-size: 32px }
+.at-kit .at-visual { --at-letter-size: 2rem }
 .at-kit .at-visual .at-letter { position: sticky; top: var(--at-s3); grid-row: auto }
 .at-kit .at-visual :where(svg,img) { display: block; width: 100%; height: auto; margin-top: var(--at-s4) }
 .at-kit .at-visual svg { fill: none; stroke: currentColor; stroke-width: var(--at-stroke) }
 .at-kit .at-visual svg * { vector-effect: non-scaling-stroke }
 .at-kit .at-visual svg .at-light { stroke-width: var(--at-hair) }
 .at-kit .at-visual svg .at-solid { fill: currentColor; stroke: none }
-@container at-frame (min-width: 621px) {
+@container at-frame (width > 40rem) {
   .at-kit .at-columns {
     display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: var(--at-s6);
     margin-block: var(--at-s5); align-items: start;
@@ -129,9 +129,9 @@
 }
 
 /* One fixed 14 px cell per state. */
-.at-kit .at-state { display: inline-flex; align-items: center; gap: var(--at-s3) }
+.at-kit .at-state { display: inline-flex; align-items: baseline; gap: var(--at-s2); padding-inline: var(--at-inset) }
 .at-kit .at-state::before {
-  content: ""; flex: none; width: var(--at-mark); height: var(--at-mark); border: var(--at-stroke) solid;
+  content: ""; flex: none; align-self: center; width: var(--at-mark); height: var(--at-mark); border: var(--at-stroke) solid;
 }
 .at-kit .at-coding::before { border-bottom-width: var(--at-half) }
 .at-kit .at-to-review::before { border-right-width: var(--at-half) }
@@ -151,21 +151,30 @@
   clip-path: var(--at-stop-shape);
 }
 
+.at-kit :is(.at-blocked,.at-ready,[data-result]),
+.at-kit:has(.at-action) .at-guide span:first-child {
+  display: inline-flex; padding-inline: var(--at-inset); align-items: baseline; gap: var(--at-s2);
+  font-size: var(--at-small); font-weight: var(--at-medium);
+}
+.at-kit :is(.at-ready,[data-result="better"]) { box-shadow: inset 0 0 0 var(--at-hair) }
+
 /* Status and pull requests */
 .at-kit table { width: 100%; border-collapse: collapse; text-align: left; table-layout: fixed; font: inherit }
-.at-kit :where(th,td) { padding: var(--at-s2) var(--at-s3) var(--at-s2) 0; vertical-align: baseline; border-top: var(--at-rule) }
+.at-kit :where(th,td) { padding: var(--at-inset) var(--at-s3) var(--at-inset) 0; vertical-align: baseline; border-top: var(--at-rule) }
 .at-kit :where(th,td):last-child { padding-right: 0 }
-.at-kit th { font: var(--at-small)/var(--at-label) var(--at-mono); text-align: inherit }
+.at-kit th { text-align: inherit; font-weight: var(--at-medium) }
+.at-kit thead th { border-top: 0; padding-block: var(--at-s2) }
+.at-kit :is(.at-loop,.at-pulls) thead th:last-child { padding-left: var(--at-inset) }
 .at-kit th[scope="row"] { font: inherit; color: inherit }
 .at-kit :is(th,.at-name) small { display: block; font-weight: var(--at-normal) }
-.at-kit .at-name { display: grid; grid-template-columns: var(--at-s6) 1fr; gap: var(--at-s3); align-items: baseline }
-.at-kit :is(.at-loop,.at-pulls) td:not(.at-wide) { font: var(--at-small)/var(--at-label) var(--at-mono) }
+.at-kit .at-name { display: grid; grid-template-columns: 2.5ch 1fr; gap: var(--at-s3); align-items: baseline }
+.at-kit :is(.at-loop,.at-pulls) td:not(.at-net) { font-size: var(--at-small) }
 .at-kit :is(.at-loop,.at-pulls) thead th:last-child { width: var(--at-label-col) }
 .at-kit .at-loop thead th:first-child { width: 42% }
 .at-kit .at-loop thead th:nth-child(2) { width: var(--at-time-col) }
 .at-kit .at-pulls thead th:first-child { width: 28% }
 .at-kit .at-pulls thead th:is(:nth-child(2),:nth-child(3),:nth-child(4)) { width: var(--at-value-col) }
-.at-kit .at-action { display: inline-block; padding: var(--at-s1) var(--at-s3); font-weight: var(--at-medium) }
+.at-kit .at-action { padding: var(--at-s1) var(--at-inset); font-weight: var(--at-medium); box-decoration-break: clone }
 .at-kit .at-loop tr:has(.at-action) .at-name { font-weight: var(--at-medium) }
 
 /* Plan */
@@ -186,9 +195,8 @@
 .at-kit .at-tree li:has(>ol) > .at-branch::after {
   content: ""; position: absolute; top: var(--at-s7); left: var(--at-s3); bottom: 0; border-left: var(--at-stroke) solid;
 }
-@container at-frame (max-width: 620px) {
-  .at-kit .at-tree { --at-step: var(--at-s6) }
-  .at-kit .at-name { grid-template-columns: var(--at-row) 1fr }
+@container at-frame (width <= 40rem) {
+  .at-kit .at-tree { --at-step: clamp(var(--at-s5),6cqi,var(--at-s6)) }
 }
 
 /* Comparison */
@@ -202,7 +210,7 @@
 .at-kit .at-plot { display: flex; gap: var(--at-s2) }
 .at-kit .at-plot i { display: block; border: var(--at-stroke) solid }
 .at-kit .at-plot i.at-zero { visibility: hidden }
-.at-kit data:last-child { font-weight: var(--at-bold) }
+.at-kit data:last-child { font-weight: var(--at-medium) }
 .at-kit .at-vertical { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr }
 .at-kit .at-vertical li { grid-template-rows: auto auto 1fr; grid-auto-columns: 1fr; row-gap: var(--at-s2); text-align: center }
 .at-kit .at-vertical .at-plot {
@@ -215,40 +223,48 @@
 .at-kit .at-vertical data + data { text-align: left }
 .at-kit .at-vertical .at-plot + data:last-child { grid-column: 1 / span 2; text-align: center }
 .at-kit .at-horizontal li {
-  --at-value-col: max(64px,calc((var(--at-digits) + 1) * 1ch));
+  --at-value-col: min(30%,max(4rem,calc((var(--at-digits) + 1) * 1ch)));
   grid-template-columns: var(--at-name-width) 1fr var(--at-value-col); gap: var(--at-s3);
   border-top: var(--at-rule); padding-block: var(--at-s3);
 }
 .at-kit .at-horizontal li:has(data + data) { grid-template-columns: var(--at-name-width) 1fr var(--at-value-col) var(--at-value-col) }
 .at-kit .at-horizontal .at-plot { flex-direction: column }
 .at-kit .at-horizontal i { height: var(--at-s3); width: max(var(--at-stroke),calc(var(--at-value) * 100% / var(--at-max))) }
-.at-kit .at-horizontal data { text-align: right; white-space: nowrap }
-@container at-frame (max-width: 620px) {
+.at-kit .at-horizontal data { text-align: right }
+@container at-frame (width <= 40rem) {
   .at-kit .at-horizontal li { grid-template-columns: 1fr var(--at-value-col); gap: var(--at-s2) var(--at-s3) }
   .at-kit .at-horizontal li:has(data + data) { grid-template-columns: 1fr var(--at-value-col) var(--at-value-col) }
   .at-kit .at-horizontal li > span:first-child { grid-column: 1/-1 }
-  .at-kit .at-vertical data { padding-inline: var(--at-s1) }
-  .at-kit .at-vertical li > span:first-child { font: var(--at-small)/var(--at-label) var(--at-mono); padding-inline: var(--at-s1) }
+  .at-kit .at-vertical data { font-size: var(--at-small) }
+  .at-kit .at-vertical li > span:first-child { font-size: var(--at-small); padding-inline: var(--at-s1) }
 }
 
 /* Trend */
 .at-kit .at-lines span::before { width: var(--at-s6); height: 0; border: 0; border-top: var(--at-stroke) solid }
 .at-kit .at-lines span + span::before { border-top-style: dashed }
-.at-kit .at-trend { display: block; width: 100%; height: var(--at-chart-height); overflow: visible; border-bottom: var(--at-rule) }
+.at-kit .at-peak { font-size: var(--at-small); margin-bottom: var(--at-s4); color: var(--at-quiet) }
+.at-kit .at-peak strong { color: var(--at-ink); margin-right: var(--at-s2) }
+.at-kit .at-peak::before, .at-kit .at-chart::after {
+  content: ""; display: inline-block; width: var(--at-s3); height: var(--at-s3); background: currentColor;
+}
+.at-kit .at-peak::before { color: var(--at-ink); margin-right: var(--at-s3) }
+.at-kit .at-chart { position: relative; margin-inline: var(--at-s2); border-bottom: var(--at-rule) }
+.at-kit .at-chart::after { position: absolute; left: var(--at-x); top: var(--at-y); transform: translate(-50%, -50%) }
+.at-kit .at-trend { display: block; width: 100%; height: var(--at-chart-height); overflow: visible }
 .at-kit .at-trend polyline {
   fill: none; stroke: currentColor; stroke-width: var(--at-stroke);
   vector-effect: non-scaling-stroke;
 }
 .at-kit .at-trend polyline + polyline { stroke-dasharray: var(--at-dash) var(--at-dash) }
 .at-kit .at-scale { margin-block: var(--at-s2) var(--at-s3); justify-content: space-between }
-.at-kit summary { cursor: pointer; font-weight: var(--at-medium); width: fit-content }
+.at-kit summary { cursor: pointer; font-weight: var(--at-medium); width: fit-content; min-height: 24px; padding-block: var(--at-s2) }
 .at-kit details table { margin-top: var(--at-s3) }
 
 /* Log and closing note */
 .at-kit .at-log li { grid-template-columns: var(--at-time-col) var(--at-event-col) 1fr }
 .at-kit .at-verdict { padding: var(--at-s1) var(--at-s2) }
 .at-kit .at-close div { grid-template-columns: var(--at-label-col) 1fr }
-@container at-frame (max-width: 620px) {
+@container at-frame (width <= 40rem) {
   .at-kit .at-log li { grid-template-columns: var(--at-time-compact) 1fr; gap: var(--at-s2) var(--at-s3) }
   .at-kit .at-log p { grid-column: 2 }
   .at-kit .at-close div { grid-template-columns: var(--at-close-compact) 1fr }
@@ -257,35 +273,42 @@
 /* Measures, states and the parts of a total */
 .at-kit .at-guide {
   display: flex; flex-wrap: wrap; gap: var(--at-s2) var(--at-s5); margin-top: var(--at-s3);
-  font: var(--at-small)/var(--at-label) var(--at-mono); color: var(--at-quiet);
+  color: var(--at-quiet); align-items: baseline;
 }
-.at-kit .at-guide b { font-weight: var(--at-bold) }
+.at-kit .at-guide b { font-size: var(--at-text) }
+.at-kit .at-guide span:has(b) { color: var(--at-ink) }
 .at-kit :is(.at-measures,.at-states,.at-parts) { margin-top: var(--at-s3) }
-.at-kit :is(.at-measures,.at-states,.at-parts) td { font: var(--at-small)/var(--at-label) var(--at-mono) }
+.at-kit :is(.at-measures,.at-states) td { font-size: var(--at-small) }
 .at-kit :is(.at-measures,.at-parts) :is(th,td):not(:first-child) { text-align: right }
 
 .at-kit .at-measures thead th:first-child { width: 32% }
 .at-kit .at-measures thead th:nth-child(4) { width: 23% }
-.at-kit .at-measures td:nth-child(3), .at-kit .at-measures strong { font-weight: var(--at-bold) }
+.at-kit .at-measures .at-change:not(.at-quiet) { font-size: var(--at-text); font-weight: var(--at-medium) }
 .at-kit .at-measures :is(.at-quiet,.at-spread) { color: var(--at-quiet) }
 
 .at-kit .at-states tr > :first-child { width: 30% }
 .at-kit .at-states tr > :last-child { width: 18%; text-align: right }
-.at-kit .at-states :is(.at-moved,.at-net) { font-weight: var(--at-bold) }
-.at-kit .at-steady { margin-top: var(--at-s3); color: var(--at-quiet) }
-.at-kit .at-steady p { border-top: var(--at-rule); padding-block: var(--at-s2) }
+.at-kit .at-states .at-net { font-weight: var(--at-medium) }
+.at-kit .at-states td:not(.at-moved,.at-net) { color: var(--at-quiet) }
+.at-kit .at-steady {
+  margin-top: var(--at-s3); color: var(--at-quiet); border-top: var(--at-rule); padding-top: var(--at-inset);
+}
 
 .at-kit .at-parts thead th:first-child { width: 40% }
-.at-kit .at-parts td:last-child { font-weight: var(--at-bold) }
+.at-kit .at-proportion::after {
+  content: ""; display: block; background: currentColor; height: var(--at-heavy);
+  width: max(var(--at-hair),var(--at-share)); margin: var(--at-s2) auto 0 0;
+}
+.at-kit .at-parts td:last-child { font-weight: var(--at-medium) }
 .at-kit .at-parts .at-share { display: inline-block; min-width: 5ch; color: var(--at-quiet); font-weight: var(--at-normal) }
-.at-kit .at-parts .at-total > :is(th,td) { border-top: var(--at-stroke) solid; font-weight: var(--at-bold); padding-top: var(--at-s3) }
+.at-kit .at-parts .at-total > :is(th,td) { border-top: var(--at-stroke) solid; font-weight: var(--at-medium); padding-top: var(--at-s3) }
 .at-kit .at-parts i {
   display: inline-block; width: var(--at-s4); height: var(--at-s4); margin-right: var(--at-s3); vertical-align: -1px;
 }
 .at-kit .at-bands { display: grid; gap: var(--at-s3); margin-top: var(--at-s4) }
 .at-kit .at-bands > div {
   display: grid; grid-template-columns: var(--at-value-col) 1fr; gap: var(--at-s3); align-items: center;
-  font: var(--at-small)/var(--at-label) var(--at-mono);
+  font-size: var(--at-small);
 }
 .at-kit .at-bands.at-above > div { grid-template-columns: 1fr; gap: var(--at-s1) }
 .at-kit .at-strip { display: flex; height: var(--at-s5) }
@@ -297,7 +320,7 @@
 }
 .at-kit :is(.at-bands,.at-parts) i.at-open { box-shadow: inset 0 0 0 var(--at-stroke) }
 
-@container at-frame (max-width: 620px) {
+@container at-frame (width <= 40rem) {
   .at-kit .at-states:not(.at-rows) tr > :first-child { width: 30% }
   .at-kit .at-states:not(.at-rows) tr > :last-child { width: 26% }
   .at-kit .at-parts thead th:first-child { width: 36% }
@@ -320,23 +343,38 @@
   .at-kit .at-rows tbody tr { column-gap: var(--at-s3) }
   .at-kit :is(.at-measures,.at-rows) tbody tr::after { content: ""; order: 1; flex-basis: 100% }
   .at-kit .at-measures tbody td:not(.at-change), .at-kit .at-rows tbody td:not(.at-net) { order: 2 }
-  .at-kit .at-rows tbody td:not(.at-net) { flex: 1 1 var(--at-value-col) }
+  .at-kit :is(.at-states,.at-pulls).at-rows tbody td:not(.at-net) { flex: 1 1 var(--at-value-col) }
   .at-kit .at-measures tbody .at-change, .at-kit .at-rows tbody .at-net { margin-left: auto }
   .at-kit :is(.at-measures,.at-rows) td .at-sr {
     position: static; clip-path: none; width: auto; height: auto; color: var(--at-quiet); font-weight: var(--at-normal);
   }
-  .at-kit .at-rows td .at-sr { display: block }
-  .at-kit :is(.at-loop,.at-pulls) tbody th { flex: 1 1 0 }
-  .at-kit .at-rows tbody td.at-wide { flex-basis: 100% }
-  .at-kit .at-rows tbody td:empty { display: none }
-  .at-kit .at-loop tbody td:not(.at-net) { padding-left: calc(var(--at-row) + var(--at-s3)) }
+  .at-kit :is(.at-states,.at-pulls) td .at-sr { display: block }
+  .at-kit :is(.at-loop,.at-pulls) tbody th { flex: 1 1 50% }
+  .at-kit .at-rows tbody td.at-wide:not(.at-net) { flex-basis: 100% }
+  .at-kit .at-rows tbody td:empty { position: absolute }
+  .at-kit .at-loop tbody td:not(.at-net) { padding-left: calc(2.5ch + var(--at-s3)) }
 }
-@container at-frame (width < 340px) {
+@container at-frame (width < 22rem) {
   /* The amounts take what they need, so that no number breaks; the names have the rest. */
   .at-kit .at-parts thead th:first-child { width: auto }
-  .at-kit .at-parts thead th:not(:first-child) { width: calc((var(--at-digits) + 2) * 1ch) }
+  .at-kit .at-parts thead th:not(:first-child) { width: min(33%,calc((var(--at-digits) + 2) * 1ch)) }
   .at-kit .at-parts .at-share { display: block }
 }
-@container at-frame (width < 240px) {
-  .at-kit :is(.at-bands, .at-parts i) { display: none }
+@container at-frame (width < 15rem) {
+  .at-kit .at-bands > div { grid-template-columns: 1fr }
+  .at-kit .at-close div, .at-kit .at-log li { display: block }
+  .at-kit .at-log time { display: block }
+  .at-kit .at-name { display: block }
+  .at-kit .at-loop tbody td:not(.at-net) { padding-left: 0 }
+  .at-kit .at-horizontal li:has(data + data) { grid-template-columns: repeat(2,1fr) }
+  .at-kit .at-horizontal .at-plot { grid-column: 1/-1 }
+  .at-kit .at-vertical { grid-auto-flow: row; grid-template-columns: repeat(2,1fr); row-gap: var(--at-s3) }
+}
+@media (forced-colors: active) {
+  .at-kit { --at-ink: CanvasText; --at-paper: Canvas; --at-quiet: CanvasText; --at-edge: CanvasText }
+  .at-kit :is(.at-plot,.at-strip,.at-parts i,.at-state,.at-key span,.at-peak,.at-chart),
+  .at-kit .at-proportion::after { forced-color-adjust: none }
+  .at-kit :is(.at-action,.at-blocked,.at-ready,.at-verdict,.at-pick .at-letter,[data-result]) {
+    outline: var(--at-hair) solid; outline-offset: -1px;
+  }
 }

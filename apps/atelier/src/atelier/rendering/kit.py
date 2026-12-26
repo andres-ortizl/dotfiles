@@ -69,16 +69,20 @@ def empty(text: str) -> str:
 
 
 def table(kind: str, columns: Iterable[str], rows: Iterable[str]) -> str:
-    head = "".join(f'<th scope="col">{escape(column)}</th>' for column in columns)
+    # Narrow layouts change table display types. Keep the roles in the accessibility tree.
+    head = "".join(
+        f'<th role="columnheader" scope="col">{escape(column)}</th>'
+        for column in columns
+    )
     return (
-        f'<table class="{kind}"><thead><tr>{head}</tr></thead>\n'
-        f"<tbody>\n{'\n'.join(rows)}\n</tbody></table>"
+        f'<table role="table" class="{kind}"><thead role="rowgroup"><tr role="row">{head}</tr></thead>\n'
+        f'<tbody role="rowgroup">\n{"\n".join(rows)}\n</tbody></table>'
     )
 
 
 def named(label: str, html: str) -> str:
-    """The label shows on a phone, where the table has no header, and a screen reader says it."""
-    return f'<span class="at-sr">{escape(label)} </span>{html}'
+    """The visual label on a phone repeats the column header."""
+    return f'<span class="at-sr" aria-hidden="true">{escape(label)} </span>{html}'
 
 
 def state_name(state: str) -> str:

@@ -90,12 +90,16 @@ def row(item: SliceStatus) -> str:
         )
     # A decision of the user can give a slice more rounds.
     rounds = f"{progress.round}/{max(progress.round, MAX_ROUNDS)}"
-    round_cell = f"<td>{named('Round', rounds)}</td>" if progress.round else "<td></td>"
+    round_cell = (
+        f'<td role="cell">{named("Round", rounds)}</td>'
+        if progress.round
+        else '<td role="cell"></td>'
+    )
     below = [after(item), *(escape(str(ref)) for ref in progress.pull_requests)]
     return (
-        f'<tr><th scope="row">{named_slice(item, " \N{MIDDLE DOT} ".join(filter(None, below)))}</th>'
-        f'{round_cell}<td class="at-wide">{wait}</td>'
-        f'<td class="at-net">{state_mark(progress.state)}</td></tr>'
+        f'<tr role="row"><th role="rowheader" scope="row">{named_slice(item, " \N{MIDDLE DOT} ".join(filter(None, below)))}</th>'
+        f'{round_cell}<td role="cell" class="at-wide">{wait}</td>'
+        f'<td role="cell" class="at-net">{state_mark(progress.state)}</td></tr>'
     )
 
 

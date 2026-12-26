@@ -38,7 +38,7 @@ from atelier.rendering.kit import (
 
 EXAMPLES = files("atelier.rendering").joinpath("examples.json")
 ARROWS = {Goal.HIGHER: "\N{UPWARDS ARROW}", Goal.LOWER: "\N{DOWNWARDS ARROW}"}
-# The first three parts of a total, in the order of the data; more parts have no chart.
+# More parts or very small shares use a bar in each cell instead of a band.
 PATTERNS = ("at-solid", "at-hatch", "at-open")
 SHARE_DIGITS = 6
 # A long table of parts says its column names again.
@@ -49,6 +49,7 @@ WORDS = {
         "recommend": "Recommend",
         "no reply": "No reply:",
         "last": "last",
+        "peak": "Peak",
         "to": "to",
         "time": "Time",
         "values": "Read all values",
@@ -92,6 +93,7 @@ WORDS = {
         "recommend": "Recomiendo",
         "no reply": "Sin respuesta:",
         "last": "último",
+        "peak": "Máximo",
         "to": "a",
         "time": "Hora",
         "values": "Leer todos los valores",
@@ -230,7 +232,11 @@ def total_html(comparison: Comparison, words: dict[str, str]) -> str:
             f'<i class="{PATTERNS[index]}" aria-hidden="true"></i>' if has_chart else ""
         )
         cells = (
-            share_cell(value, comparison.share(value, series))
+            share_cell(
+                value,
+                comparison.share(value, series),
+                total=0 if has_chart else totals[series],
+            )
             for series, value in enumerate(item.values)
         )
         rows.append(
@@ -253,9 +259,14 @@ def total_html(comparison: Comparison, words: dict[str, str]) -> str:
     )
 
 
-def share_cell(value: float, share: str | None) -> str:
+def share_cell(value: float, share: str | None, total: float = 0) -> str:
     written = f' <span class="at-share">{escape(share)}</span>' if share else ""
-    return f"<td>{number(value)}{written}</td>"
+    bar = (
+        f' class="at-proportion" style="--at-share:{value / total:.2%}"'
+        if total and value
+        else ""
+    )
+    return f"<td{bar}>{number(value)}{written}</td>"
 
 
 def bands_html(comparison: Comparison) -> str:
@@ -301,12 +312,12 @@ def measures_html(measures: Measures, words: dict[str, str]) -> str:
     for item in measures.items:
         arrow = f" <span>{ARROWS[item.better]}</span>" if item.better else ""
         readings = "".join(
-            f"<td>{named(name, escape(words['missing'] if value is None else item.reading(value)))}</td>"
+            f'<td role="cell">{named(name, escape(words["missing"] if value is None else item.reading(value)))}</td>'
             for name, value in zip(measures.series, item.values, strict=True)
         )
         spread = spread_cell(item, words) if repeated else ""
         rows.append(
-            f'<tr><th scope="row">{escape(item.name)}{arrow}</th>'
+            f'<tr role="row"><th role="rowheader" scope="row">{escape(item.name)}{arrow}</th>'
             f"{readings}{change_cell(item, words)}{spread}</tr>"
         )
     columns = [words["measure"], *measures.series, words["change"]]
@@ -331,21 +342,23 @@ def change_cell(measure: Measure, words: dict[str, str]) -> str:
         sign = "+" if difference > 0 else "\N{MINUS SIGN}"
         written = escape(sign + amount_of_change(measure, abs(difference), words))
         if measure.is_better is not None:
-            word = words["better" if measure.is_better else "worse"]
-            written += f" <strong>{word}</strong>"
+            direction = "better" if measure.is_better else "worse"
+            written += f' <strong data-result="{direction}">{words[direction]}</strong>'
         elif evidence is Evidence.WITHIN:
             written += f" {words['noise']}"
-    return f'<td class="at-change{quiet}">{written}</td>'
+    return f'<td role="cell" class="at-change{quiet}">{written}</td>'
 
 
 def spread_cell(measure: Measure, words: dict[str, str]) -> str:
     if not measure.repeats:
         written = "?"
     elif measure.spread is None:
-        return "<td></td>"
+        return '<td role="cell"></td>'
     else:
         written = escape(amount_of_change(measure, measure.spread, words))
-    return f'<td class="at-spread">{named(words["variation"], written)}</td>'
+    return (
+        f'<td role="cell" class="at-spread">{named(words["variation"], written)}</td>'
+    )
 
 
 def amount_of_change(measure: Measure, amount: float, words: dict[str, str]) -> str:
@@ -394,12 +407,15 @@ def state_row(item: Observed, states: States, words: dict[str, str]) -> str:
     for name, value in zip(states.series, item.values, strict=True):
         moved = ' class="at-moved"' if value != previous else ""
         state = words["missing"] if value is None else value
-        cells.append(f"<td{moved}>{named(name, escape(state))}</td>")
+        cells.append(f'<td role="cell"{moved}>{named(name, escape(state))}</td>')
         previous = value
     net: Net = states.net(item)
+    label = words[net]
+    if net in (Net.BETTER, Net.WORSE):
+        label = f'<strong data-result="{net}">{label}</strong>'
     return (
-        f'<tr><th scope="row">{escape(item.name)}</th>{"".join(cells)}'
-        f'<td class="at-net">{words[net]}</td></tr>'
+        f'<tr role="row"><th role="rowheader" scope="row">{escape(item.name)}</th>{"".join(cells)}'
+        f'<td role="cell" class="at-net">{label}</td></tr>'
     )
 
 
@@ -412,16 +428,27 @@ def trend_html(trend: Trend, words: dict[str, str]) -> str:
     def when(time: datetime) -> str:
         if trend.is_one_day:
             return f"{time:%H:%M:%S}" if has_seconds else f"{time:%H:%M}"
-        return f"{time:%Y-%m-%d}" if is_midnight(time) else f"{time:%Y-%m-%d %H:%M}"
+        if is_midnight(time):
+            return f"{time:%Y-%m-%d}"
+        return f"{time:%Y-%m-%d %H:%M:%S}" if has_seconds else f"{time:%Y-%m-%d %H:%M}"
+
+    def position(time: datetime) -> float:
+        return (time - first.at) / (last.at - first.at)
+
+    def height(value: float) -> float:
+        return (high - value) / (high - low)
 
     def line(index: int) -> str:
         spots = (
-            f"{width * ((point.at - first.at) / (last.at - first.at)):.2f},"
-            f"{100 - 100 * (point.values[index] - low) / (high - low):.2f}"
+            f"{width * position(point.at):.2f},{100 * height(point.values[index]):.2f}"
             for point in trend.points
         )
         return f'<polyline points="{" ".join(spots)}"/>'
 
+    peak = max(trend.points, key=lambda point: max(point.values))
+    value = max(peak.values)
+    series = trend.series[peak.values.index(value)]
+    label = f"{words['peak']}: {series} {number(value)} {trend.unit}"
     names = [
         f"{name} \N{MIDDLE DOT} {words['last']} {number(value)} {trend.unit}"
         for name, value in zip(trend.series, last.values, strict=True)
@@ -438,8 +465,10 @@ def trend_html(trend: Trend, words: dict[str, str]) -> str:
         trend.title,
         f"<figure><figcaption>{escape(trend.caption)}</figcaption>",
         key_html(names, "at-lines"),
-        f'<svg class="at-trend" viewBox="0 -4 {width} 108" preserveAspectRatio="none" aria-hidden="true">',
-        "".join(map(line, range(len(trend.series)))) + "</svg>",
+        f'<div class="at-peak"><strong>{escape(label)}</strong> {when(peak.at)}</div>',
+        f'<div class="at-chart" style="--at-x:{position(peak.at):.2%};--at-y:{height(value):.2%}">',
+        f'<svg class="at-trend" viewBox="0 0 {width} 100" preserveAspectRatio="none" aria-hidden="true">',
+        "".join(map(line, range(len(trend.series)))) + "</svg></div>",
         f'<div class="at-scale"><span>{when(first.at)}</span><span>{escape(scale)}</span>'
         f"<span>{when(last.at)}</span></div>",
         f"<details><summary>{words['values']}</summary>",
@@ -448,7 +477,7 @@ def trend_html(trend: Trend, words: dict[str, str]) -> str:
 
 
 def is_midnight(time: datetime) -> bool:
-    return (time.hour, time.minute) == (0, 0)
+    return (time.hour, time.minute, time.second) == (0, 0, 0)
 
 
 def history_html(history: History, words: dict[str, str]) -> str:

@@ -225,6 +225,46 @@ def test_times_in_one_minute_are_told_apart(render):
     assert "10:00:05" in page and "10:00:20" in page
 
 
+def test_peak_marks_the_highest_sample_not_the_axis_limit(render):
+    content = {
+        "title": "a",
+        "caption": "b",
+        "unit": "C",
+        "series": ["Air", "Soil"],
+        "points": [
+            {"at": f"2026-03-02T10:{minute}", "values": values}
+            for minute, values in [("00", [-6, -7]), ("05", [-8, -2]), ("20", [-5, -4])]
+        ],
+    }
+    page = render([activity("trend", content)])[1]
+    assert "Peak: Soil -2 C</strong> 10:05" in page
+    assert "--at-x:25.00%;--at-y:25.00%" in page
+    content["points"][1]["at"] = "2026-03-03T00:00:20"
+    content["points"][2]["at"] = "2026-03-03T01:00"
+    page = render([activity("trend", content)], "--language", "es")[1]
+    assert "Máximo: Soil -2 C</strong> 2026-03-03 00:00:20" in page
+
+
+def test_many_parts_draw_each_share_against_its_own_total(render):
+    content = {
+        "title": "a",
+        "caption": "b",
+        "series": ["Mon", "Tue"],
+        "total": "All",
+        "items": [
+            {"name": str(i), "values": values}
+            for i, values in enumerate([[1, 0], [2, 0], [3, 0], [4, 0]])
+        ],
+    }
+    page = render([activity("comparison", content)])[1]
+    assert re.findall(r'style="--at-share:([\d.]+)%"', page) == [
+        "10.00",
+        "20.00",
+        "30.00",
+        "40.00",
+    ]
+
+
 TIME = Measure("Time", (55, 62), Goal.LOWER, unit="s")
 MEASURES = Measures("a", "b", ("April", "May"), (TIME,))
 ROUTES = States(
@@ -495,6 +535,9 @@ def test_the_page_of_measures_says_each_change(render):
             measured("Fuel", [8.6, None], unit="L", repeats=[9]),
         ],
     )
+    for role in ("table", "rowgroup", "row", "columnheader", "rowheader", "cell"):
+        assert f'role="{role}"' in page
+    assert 'data-result="worse"' in page and 'data-result="better"' in page
     head, *body = texts(page)
     assert head == "Measure | Old | New | Change | Variation"
     down, up = "\N{DOWNWARDS ARROW}", "\N{UPWARDS ARROW}"
@@ -603,6 +646,7 @@ def test_the_page_of_states_marks_each_change(render):
         "East | Mon Early | Tue Late | Worse",
         "West | Mon Late | Tue Missing | Missing",
     ]
+    assert 'data-result="worse"' in page and 'data-result="better"' in page
     moved = [[kind for kind, _ in row[1:]] for row in rows(page)[1:]]
     assert moved == [["", "at-moved", "at-net"]] * 3
     assert steady_lines(page) == [
