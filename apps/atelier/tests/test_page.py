@@ -613,6 +613,13 @@ def test_the_page_of_states_marks_each_change(render):
         ],
     }
     page = render([activity("states", content)])[1]
+    [guide] = re.findall(r'<div class="at-guide">(.*?)</div>', page, re.DOTALL)
+    assert re.findall(r"<b>(\d+)</b> ([^<]+)", guide) == [
+        ("1", "worse"),
+        ("1", "better"),
+        ("1", "missing"),
+        ("1", "same"),
+    ]
     changed, steady = re.findall(r"<tbody([^>]*)>(.*?)</tbody>", page, re.DOTALL)
     assert (changed[0], steady[0]) == ("", ' class="at-steady"')
     assert rows(changed[1])[1:] == [

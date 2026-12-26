@@ -376,8 +376,9 @@ def states_html(states: States, words: dict[str, str]) -> str:
             for name in (*states.series, words["net"])
         )
         title = f"{label} \N{MIDDLE DOT} {len(items)}"
-        # The characters of the label and of "A -> B", which a narrow list sets side by side.
-        width = len(title) + sum(map(len, states.series)) + 2
+        # The characters of the label and of "A -> B", which a narrow list sets side by side:
+        # 3 stands for the arrow and the gaps.
+        width = len(title) + sum(map(len, states.series)) + 3
         head = (
             f'<tr class="at-head" style="--at-head:{width}"><th scope="col">{title}{both}</th>'
             f"{columns}</tr>"
