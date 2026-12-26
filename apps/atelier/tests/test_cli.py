@@ -96,6 +96,11 @@ def test_a_usage_error_is_one_line_that_names_the_command(atelier, arguments, hi
     assert err.endswith(f"see `{hint}`") and "\n" not in err
 
 
+def test_install_names_a_folder_that_is_not_there(atelier, tmp_path):
+    code, _, err = atelier("install", str(tmp_path / "gone"))
+    assert code == 1 and "No such file" in err and "unexpected" not in err
+
+
 def test_wait_gives_up_at_the_timeout(gh, atelier):
     gh(OPEN)
     code, _, err = atelier("status", "--wait", "--timeout", "0", "o/r#1")

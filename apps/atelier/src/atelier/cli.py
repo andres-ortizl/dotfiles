@@ -99,7 +99,11 @@ def install_command(
     ],
 ) -> None:
     """Write the roles where each harness that is here looks for them."""
-    for path in install_roles(agents.resolve(), Path.home()):
+    try:
+        written = install_roles(agents.resolve(), Path.home())
+    except OSError as error:
+        raise AtelierError(str(error)) from None
+    for path in written:
         print(path)
 
 
