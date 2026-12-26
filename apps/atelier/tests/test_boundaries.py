@@ -13,6 +13,7 @@ ALLOWED = {
         "collections.abc",
         "dataclasses",
         "datetime",
+        "decimal",
         "enum",
         "hashlib",
         "itertools",

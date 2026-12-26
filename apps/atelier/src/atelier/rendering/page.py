@@ -10,16 +10,31 @@ from atelier.domain.page import (
     Comparison,
     Component,
     Decision,
+    Goal,
     History,
     Item,
+    Measure,
+    Measures,
+    Net,
+    Observed,
     Option,
+    States,
+    TotalForm,
     Trend,
     in_order,
     number,
 )
-from atelier.rendering.kit import document, empty, paragraph, section, table
+from atelier.rendering.kit import document, empty, named, paragraph, section, table
 
 EXAMPLES = files("atelier.rendering").joinpath("examples.json")
+ARROWS = {Goal.HIGHER: "\N{UPWARDS ARROW}", Goal.LOWER: "\N{DOWNWARDS ARROW}"}
+# A longer list of repeats shows its ends and not every reading.
+REPEATS = 6
+# The first three parts of a total, in the order of the data; more parts have no chart.
+PATTERNS = ("at-solid", "at-hatch", "at-open")
+SHARE_DIGITS = 6
+# A long table of parts says its column names again.
+HEADINGS_EVERY = 10
 WORDS = {
     "en": {
         "decision": "Decision",
@@ -34,6 +49,38 @@ WORDS = {
         "changed": "Changed",
         "checked": "Checked",
         "not checked": "Not checked",
+        "higher": "Higher is better",
+        "lower": "Lower is better",
+        "measure": "Measure",
+        "change": "Change",
+        "better": "Better",
+        "worse": "Worse",
+        "same": "Same",
+        "tied": "Tied",
+        "unranked": "Unranked",
+        "missing": "Missing",
+        "no data": "No data",
+        "no repeats": "No repeats",
+        "within spread": "Within spread",
+        "beyond spread": "Beyond spread",
+        "repeats": "Repeats",
+        "readings": "readings",
+        "min": "min",
+        "max": "max",
+        "spread": "spread",
+        "net": "Net",
+        "count better": "better",
+        "count worse": "worse",
+        "count same": "same",
+        "count tied": "tied",
+        "count unranked": "unranked",
+        "count missing": "missing",
+        "with changes": "Changed",
+        "with gaps": "Changed or incomplete",
+        "steady": "Unchanged",
+        "both": "Both",
+        "part": "Part",
+        "no share": "No share",
     },
     "es": {
         "decision": "Decisión",
@@ -48,6 +95,38 @@ WORDS = {
         "changed": "Cambiado",
         "checked": "Comprobado",
         "not checked": "Sin probar",
+        "higher": "Cuanto más alto, mejor",
+        "lower": "Cuanto más bajo, mejor",
+        "measure": "Medida",
+        "change": "Cambio",
+        "better": "Mejor",
+        "worse": "Peor",
+        "same": "Igual",
+        "tied": "Empate",
+        "unranked": "Sin clasificar",
+        "missing": "Falta",
+        "no data": "Sin datos",
+        "no repeats": "Sin repeticiones",
+        "within spread": "Dentro de la variación",
+        "beyond spread": "Supera la variación",
+        "repeats": "Repeticiones",
+        "readings": "lecturas",
+        "min": "mínimo",
+        "max": "máximo",
+        "spread": "variación",
+        "net": "Balance",
+        "count better": "a mejor",
+        "count worse": "a peor",
+        "count same": "sin cambios",
+        "count tied": "en empate",
+        "count unranked": "sin clasificar",
+        "count missing": "sin datos",
+        "with changes": "Con cambios",
+        "with gaps": "Con cambios o huecos",
+        "steady": "Sin cambios",
+        "both": "En las dos",
+        "part": "Parte",
+        "no share": "Sin porcentaje",
     },
 }
 
@@ -62,8 +141,14 @@ def component_html(component: Component, words: dict[str, str]) -> str:
     match component:
         case Decision():
             return decision_html(component, words)
-        case Comparison():
+        case Comparison(total=None):
             return comparison_html(component)
+        case Comparison():
+            return total_html(component, words)
+        case Measures():
+            return measures_html(component, words)
+        case States():
+            return states_html(component, words)
         case Trend():
             return trend_html(component, words)
         case History():
@@ -129,6 +214,190 @@ def bar_html(item: Item, series: Iterable[str]) -> str:
 def key_html(names: Iterable[str], kind: str = "") -> str:
     spans = "".join(f"<span>{escape(name)}</span>" for name in names)
     return f'<div class="at-key {kind}">{spans}</div>'
+
+
+def total_html(comparison: Comparison, words: dict[str, str]) -> str:
+    form = comparison.total_form
+    has_chart = form is not TotalForm.TABLE
+    totals = comparison.totals
+    columns = [words["part"], *comparison.series]
+    rows = []
+    for index, item in enumerate(comparison.items):
+        if index and not index % HEADINGS_EVERY:
+            rows.append(heading_row(columns))
+        swatch = (
+            f'<i class="{PATTERNS[index]}" aria-hidden="true"></i>' if has_chart else ""
+        )
+        cells = (
+            share_cell(value, comparison.share(value, series))
+            for series, value in enumerate(item.values)
+        )
+        rows.append(
+            f'<tr><th scope="row">{swatch}{escape(item.name)}</th>{"".join(cells)}</tr>'
+        )
+    whole = "".join(
+        share_cell(total, "100%" if total else words["no share"]) for total in totals
+    )
+    rows.append(
+        f'<tr class="at-total"><th scope="row">{escape(comparison.total or "")}</th>{whole}</tr>'
+    )
+    amounts = [*totals, *(value for item in comparison.items for value in item.values)]
+    # The narrowest column of amounts still holds a share, such as 100%.
+    digits = max(SHARE_DIGITS, *(len(number(value)) for value in amounts))
+    return section(
+        comparison.title,
+        f'<figure style="--at-digits:{digits}"><figcaption>{escape(comparison.caption)}</figcaption>',
+        bands_html(comparison) if has_chart else "",
+        table("at-parts", columns, rows) + "</figure>",
+    )
+
+
+def share_cell(value: float, share: str | None) -> str:
+    written = f' <span class="at-share">{escape(share)}</span>' if share else ""
+    return f"<td>{number(value)}{written}</td>"
+
+
+def bands_html(comparison: Comparison) -> str:
+    """One band for each total that is not zero, all on the scale of the largest."""
+    bands = []
+    for series, (name, total) in enumerate(
+        zip(comparison.series, comparison.totals, strict=True)
+    ):
+        if not total:
+            continue
+        parts = "".join(
+            f'<i class="{pattern}" style="--at-value:{item.values[series]}"></i>'
+            for pattern, item in zip(PATTERNS, comparison.items, strict=False)
+            if item.values[series]
+        )
+        bands.append(
+            f'<div><span>{escape(name)}</span><span class="at-strip">{parts}</span></div>'
+        )
+    above = " at-above" if comparison.has_long_series else ""
+    return (
+        f'<div class="{comparison.total_form}{above}" aria-hidden="true" '
+        f'style="--at-max:{max(comparison.totals)}">\n{"\n".join(bands)}\n</div>'
+    )
+
+
+def heading_row(columns: Iterable[str]) -> str:
+    cells = "".join(f'<th scope="col">{escape(column)}</th>' for column in columns)
+    return f'<tr class="at-head">{cells}</tr>'
+
+
+def measures_html(measures: Measures, words: dict[str, str]) -> str:
+    goals = "".join(f"<span>{ARROWS[goal]} {words[goal]}</span>" for goal in Goal)
+    rows = []
+    for item in measures.items:
+        readings = "".join(
+            f"<td>{named(name, escape(words['missing'] if value is None else item.reading(value)))}</td>"
+            for name, value in zip(measures.series, item.values, strict=True)
+        )
+        rows.append(
+            f'<tr><th scope="row">{escape(item.name)} <span>{ARROWS[item.better]}</span></th>'
+            f'{readings}<td class="at-change">{change_html(item, words)}</td></tr>'
+        )
+        if item.repeats:
+            rows.append(
+                f'<tr class="at-evidence"><td colspan="4">{escape(repeats_text(item, words))}</td></tr>'
+            )
+    widest = max(len(words[item.evidence]) for item in measures.items)
+    columns = [words["measure"], *measures.series, words["change"]]
+    return section(
+        measures.title,
+        f'<figure style="--at-evidence:{widest}"><figcaption>{escape(measures.caption)}</figcaption>',
+        f'<div class="at-guide">{goals}</div>',
+        table(f"at-measures {measures.form}", columns, rows) + "</figure>",
+    )
+
+
+def change_html(measure: Measure, words: dict[str, str]) -> str:
+    label = f"<small>{words[measure.evidence]}</small>"
+    difference = measure.difference
+    if difference is None:
+        return label
+    sign = "+" if difference > 0 else "\N{MINUS SIGN}" if difference < 0 else ""
+    written = escape(measure.with_unit(sign + number(abs(difference))))
+    if measure.is_better is not None:
+        written += (
+            f" <strong>{words['better' if measure.is_better else 'worse']}</strong>"
+        )
+    return f'<span class="at-diff">{written}</span> {label}'
+
+
+def repeats_text(measure: Measure, words: dict[str, str]) -> str:
+    repeats = measure.repeats or ()
+    if len(repeats) > REPEATS:
+        listed = (
+            f"{len(repeats)} {words['readings']} \N{MIDDLE DOT} "
+            f"{words['min']} {number(min(repeats))} \N{MIDDLE DOT} "
+            f"{words['max']} {number(max(repeats))}"
+        )
+    else:
+        listed = ", ".join(map(number, repeats))
+    text = f"{words['repeats']}: {listed}"
+    if measure.spread is None:
+        return text
+    spread = measure.with_unit(number(measure.spread))
+    return f"{text} \N{MIDDLE DOT} {words['spread']} {spread}"
+
+
+def states_html(states: States, words: dict[str, str]) -> str:
+    changed, steady = states.groups
+    has_gaps = any(None in item.values for item in changed)
+    bodies = []
+    for items, label, is_steady in (
+        (changed, words["with gaps" if has_gaps else "with changes"], False),
+        (steady, words["steady"], True),
+    ):
+        if not items:
+            continue
+        both = f'<span class="at-both">{words["both"]}</span>' if is_steady else ""
+        columns = "".join(
+            f'<th scope="col">{escape(name)}</th>'
+            for name in (*states.series, words["net"])
+        )
+        head = (
+            f'<tr class="at-head"><th scope="col">{label} \N{MIDDLE DOT} {len(items)}{both}</th>'
+            f"{columns}</tr>"
+        )
+        rows = "\n".join(state_row(item, states, words) for item in items)
+        steadiness = ' class="at-steady"' if is_steady else ""
+        bodies.append(f"<tbody{steadiness}>\n{head}\n{rows}\n</tbody>")
+    counts = "".join(
+        f"<span><b>{count}</b> {words[f'count {net}']}</span>"
+        for net, count in states.counts
+    )
+    longest = max(
+        len(text)
+        for text in (
+            *states.series,
+            words["missing"],
+            *(value for item in states.items for value in item.values if value),
+        )
+    )
+    return section(
+        states.title,
+        f'<figure style="--at-n:{len(states.series)};--at-chars:{longest}">'
+        f"<figcaption>{escape(states.caption)}</figcaption>",
+        f'<div class="at-guide">{counts}</div>',
+        f'<table class="at-states {states.form}">\n{"\n".join(bodies)}\n</table></figure>',
+    )
+
+
+def state_row(item: Observed, states: States, words: dict[str, str]) -> str:
+    cells = []
+    previous = item.values[0]
+    for name, value in zip(states.series, item.values, strict=True):
+        moved = ' class="at-moved"' if value != previous else ""
+        state = words["missing"] if value is None else value
+        cells.append(f"<td{moved}>{named(name, escape(state))}</td>")
+        previous = value
+    net: Net = states.net(item)
+    return (
+        f'<tr><th scope="row">{escape(item.name)}</th>{"".join(cells)}'
+        f'<td class="at-net">{words[net]}</td></tr>'
+    )
 
 
 def trend_html(trend: Trend, words: dict[str, str]) -> str:

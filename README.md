@@ -33,7 +33,7 @@ Claude Code, Pi and OpenCode share one set of rules, [`AGENTS.md`](AGENTS.md).
 | Roles | It writes `explorer`, `coder`, `reviewer` and `designer` once for every harness, from `config/agents/roles/`. |
 | Loops | A loop is a job with a plan that I approve, cut into slices. Each slice gets a coder and a reviewer, and every fact goes to one event log. |
 | Pull requests | `atelier pr owner/repo#12` says what blocks a PR: CI, reviews and open threads. |
-| Pages | `atelier render` draws a decision, a comparison or a trend from plain data. |
+| Pages | `atelier render` draws a decision, a comparison, measures, states or a trend from plain data. |
 
 Agents show their work with these components. An agent writes only the data, as events of
 [AG-UI](https://docs.ag-ui.com/introduction), and atelier chooses the form. `atelier render --examples` prints data to copy.

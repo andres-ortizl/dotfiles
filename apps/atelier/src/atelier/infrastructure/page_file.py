@@ -14,7 +14,9 @@ from atelier.domain.page import (
     Component,
     Decision,
     History,
+    Measures,
     Option,
+    States,
     Trend,
 )
 from atelier.infrastructure.event_format import problems
@@ -22,6 +24,8 @@ from atelier.infrastructure.event_format import problems
 SHAPES: dict[str, type[Component]] = {
     "atelier.decision": Decision,
     "atelier.comparison": Comparison,
+    "atelier.measures": Measures,
+    "atelier.states": States,
     "atelier.trend": Trend,
     "atelier.history": History,
     "atelier.closing": Closing,

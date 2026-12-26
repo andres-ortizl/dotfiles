@@ -489,12 +489,12 @@ def render_command(
         Language, typer.Option("--language", help="Of the words that the page adds")
     ] = Language["en"],
     examples: Annotated[
-        bool, typer.Option("--examples", help="Print one of each component, to copy")
+        bool, typer.Option("--examples", help="Print each component, to copy")
     ] = False,
 ) -> None:
     """Make a page from data, such as a decision or a comparison.
 
-    Also a trend, a history or a closing note; --examples prints the data of each one. Give what you want to show, never how. The data chooses the form, such as columns or rows and
+    Also measures of two runs, states of items, a trend, a history or a closing note; --examples prints the data of each one. Give what you want to show, never how. The data chooses the form, such as columns or rows and
     the direction of the bars. A decision always comes first.
     """
     if examples:

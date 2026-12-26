@@ -11,8 +11,18 @@ from atelier.domain.page import (
     Comparison,
     Decision,
     DecisionForm,
+    Evidence,
+    Goal,
     Item,
+    Measure,
+    Measures,
+    MeasuresForm,
+    Net,
+    Observed,
     Option,
+    States,
+    StatesForm,
+    TotalForm,
     number,
 )
 from atelier.domain.plan import parse_plan
@@ -53,9 +63,9 @@ def render(atelier, tmp_path: Path):
 def test_the_examples_make_a_page_in_each_language(render, atelier):
     examples = json.loads(atelier("render", "--examples")[1])
     kinds = {example["activityType"] for example in examples}
-    assert len(kinds) == len(examples) == 5
+    assert len(kinds) == 7 and len(examples) == 8
     _, english, _ = render(examples[::-1])
-    assert english.count("<h2>") == 5 and english.count("<h2><svg") == 5
+    assert english.count("<h2>") == 8 and english.count("<h2><svg") == 8
     assert english.index("Recommend B.") < english.index("Not checked")
     assert "Recomiendo B." in render(examples, "--language", "es")[1]
 
@@ -215,3 +225,278 @@ def test_times_in_one_minute_are_told_apart(render):
     }
     page = render([activity("trend", content)])[1]
     assert "10:00:05" in page and "10:00:20" in page
+
+
+TIME = Measure("Time", (55, 62), Goal.LOWER, unit="s")
+MEASURES = Measures("a", "b", ("April", "May"), (TIME,))
+ROUTES = States(
+    "a",
+    "b",
+    ("Mon", "Tue", "Wed", "Thu"),
+    (Observed("North", ("Late", "Late", "Early", "Early")),),
+    (("Late",), ("Early",)),
+)
+PARTS = Comparison(
+    "a",
+    "b",
+    ("April", "May"),
+    (Item("Depot", (24, 14)), Item("Driving", (48, 52)), Item("Stops", (24, 24))),
+    "Trip time",
+)
+
+
+@pytest.mark.parametrize(
+    ("values", "repeats", "evidence", "is_better"),
+    [
+        ((55, 62), None, Evidence.NO_REPEATS, None),
+        ((55, 56), (54, 56, 55), Evidence.WITHIN, None),
+        ((55, 57), (54, 56, 55), Evidence.WITHIN, None),
+        ((55, 58), (54, 56, 55), Evidence.BEYOND, False),
+        ((55, 52), (54, 56), Evidence.BEYOND, True),
+        ((55, 56), (55, 55), Evidence.BEYOND, False),
+        ((55, 55), (54, 56), Evidence.SAME, None),
+        ((55, None), (54, 56), Evidence.NO_DATA, None),
+        ((None, 0), None, Evidence.NO_DATA, None),
+        ((0, 0), None, Evidence.SAME, None),
+        ((0.1, 0.3), (0.1, 0.3), Evidence.WITHIN, None),
+        # The reference is one more reading of the same conditions.
+        ((12, 14), (10,), Evidence.WITHIN, None),
+        ((12, 15), (10,), Evidence.BEYOND, False),
+        ((55, 57), (56, 57), Evidence.WITHIN, None),
+        ((None, 57), (10,), Evidence.NO_DATA, None),
+    ],
+)
+def test_a_change_is_better_or_worse_only_beyond_the_spread(
+    values, repeats, evidence, is_better
+):
+    measure = replace(TIME, values=values, repeats=repeats)
+    assert (measure.evidence, measure.is_better) == (evidence, is_better)
+
+
+def test_the_goal_of_a_measure_says_which_change_is_better():
+    higher = replace(TIME, better=Goal.HIGHER, repeats=(54, 56))
+    assert higher.is_better is True
+
+
+def test_the_spread_has_the_reference_and_each_repeat():
+    assert replace(TIME, values=(12, 14), repeats=(10,)).spread == 2
+    assert replace(TIME, values=(None, 14), repeats=(10,)).spread is None
+
+
+def test_differences_show_no_binary_noise():
+    cost = Measure("Cost", (7.9, 7.1), Goal.LOWER, unit="USD")
+    assert cost.difference == -0.8
+    parts = replace(PARTS, items=(Item("a", (0.1, 1)), Item("b", (0.2, 2))))
+    assert parts.totals == (0.3, 3)
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"values": (1,)}, "two values"),
+        ({"of": 16}, "unit or of"),
+        ({"unit": None, "of": 0}, "positive"),
+        ({"unit": None, "of": 60}, "from 0 to 60"),
+        ({"unit": None, "of": 70, "values": (1.5, 2)}, "from 0 to 70"),
+        ({"unit": None, "of": 70, "repeats": (1, 71)}, "from 0 to 70"),
+        ({"repeats": ()}, "one reading or more"),
+        ({"values": (float("nan"), 1)}, "not a number"),
+        ({"unit": " "}, "unit is empty"),
+    ],
+)
+def test_a_measure_that_cannot_be_compared_is_refused(change, message):
+    with pytest.raises(AtelierError, match=message):
+        replace(TIME, **change)
+
+
+@pytest.mark.parametrize(
+    ("kind", "content", "message"),
+    [
+        ("measures", {"series": ["a"]}, "two names"),
+        ("measures", {"series": ["a", "a"]}, "differ"),
+        ("measures", {"series": ["a", " "]}, "series has an empty"),
+        ("measures", {"items": []}, "nothing to draw"),
+        ("measures", {"items": [{"name": "n", "values": [1, 2]}]}, "better"),
+        ("states", {"series": ["a"]}, "2 to 4"),
+        ("states", {"series": list("abcde")}, "2 to 4"),
+        ("states", {"items": [{"name": "n", "values": ["x"]}]}, "needs 2 values"),
+        ("states", {"items": [{"name": "n", "values": ["x", ""]}]}, "empty"),
+        ("states", {"items": [{"name": "n", "values": [1, 2]}]}, "string"),
+        ("states", {"items": [{"name": "n", "values": ["x", "y"]}] * 2}, "differ"),
+        ("states", {"order": [["x"], []]}, "empty group"),
+        ("states", {"order": [["x"], ["x"]]}, "only once"),
+        ("comparison", {"total": " "}, "total is empty"),
+        ("comparison", {"items": [{"name": "n", "values": [1, None]}]}, "number"),
+    ],
+)
+def test_new_data_with_a_mistake_makes_no_page(render, kind, content, message):
+    values = {"measures": [1, 2], "states": ["x", "y"], "comparison": [1, 2]}[kind]
+    item = {"name": "n", "values": values}
+    if kind == "measures":
+        item["better"] = "lower"
+    full = {"title": "a", "caption": "b", "series": ["c", "d"], "items": [item]}
+    code, page, err = render([activity(kind, {**full, **content})])
+    assert (code, page) == (1, "") and message in err
+
+
+@pytest.mark.parametrize(
+    ("values", "net"),
+    [
+        (("Late", "Early"), Net.BETTER),
+        (("Early", "Late"), Net.WORSE),
+        (("Early", "Gone"), Net.UNRANKED),
+        (("Gone", "Gone"), Net.SAME),
+        (("Late", "Early", "Late"), Net.SAME),
+        (("Late", "Early", None), Net.MISSING),
+        ((None, None), Net.MISSING),
+        (("Late", None, "Early"), Net.BETTER),
+    ],
+)
+def test_the_net_compares_the_first_with_the_last_by_the_order(values, net):
+    assert ROUTES.net(Observed("a", values)) is net
+
+
+def test_states_of_one_group_are_tied_and_without_an_order_none_is_graded():
+    item = Observed("a", ("Found", "Clean"))
+    assert replace(ROUTES, order=(("Found", "Clean"),)).net(item) is Net.TIED
+    assert replace(ROUTES, order=None).net(item) is Net.UNRANKED
+
+
+def test_changed_and_incomplete_rows_come_first_in_their_order():
+    items = tuple(
+        Observed(name, values)
+        for name, values in (
+            ("steady", ("a", "a")),
+            ("moved", ("a", "b")),
+            ("gap", (None, None)),
+            ("still", ("b", "b")),
+        )
+    )
+    states = replace(ROUTES, series=("x", "y"), items=items)
+    changed, steady = states.groups
+    assert [item.name for item in changed] == ["moved", "gap"]
+    assert [item.name for item in steady] == ["steady", "still"]
+    assert states.counts == ((Net.UNRANKED, 1), (Net.MISSING, 1), (Net.SAME, 2))
+
+
+@pytest.mark.parametrize(
+    ("states", "form"),
+    [
+        (ROUTES, StatesForm.ROWS),
+        (
+            replace(ROUTES, items=ROUTES.items + (Observed("b", ("a",) * 4),)),
+            StatesForm.ROWS,
+        ),
+        (
+            replace(ROUTES, items=(ROUTES.items[0], Observed("b", ("a", "b") * 2))),
+            StatesForm.TURNED,
+        ),
+        (
+            replace(ROUTES, series=("Monday!", "Tue", "Wed", "Thu")),
+            StatesForm.ROWS,
+        ),
+        (
+            replace(ROUTES, series=("a", "b"), items=(Observed("n", ("x", "y")),)),
+            StatesForm.PAIR,
+        ),
+        (
+            replace(
+                ROUTES, series=("a", "b"), items=(Observed("n", ("x", "Postponed!")),)
+            ),
+            StatesForm.LONG_PAIR,
+        ),
+    ],
+)
+def test_the_items_choose_the_form_of_states(states, form):
+    assert states.form is form
+
+
+def test_states_turn_with_two_or_three_items_of_one_group():
+    steady = Observed("b", ("a",) * 4)
+    two = (ROUTES.items[0], Observed("c", ("a", "b", "a", "b")))
+    assert replace(ROUTES, items=two).form is StatesForm.TURNED
+    assert replace(ROUTES, items=(*two, steady)).form is StatesForm.ROWS
+    four = (*two, *(replace(item, name=item.name + "2") for item in two))
+    assert replace(ROUTES, items=four).form is StatesForm.ROWS
+
+
+@pytest.mark.parametrize(
+    ("series", "reading", "form"),
+    [
+        (("April", "May"), 62, MeasuresForm.TABLE),
+        (("September", "May"), 62, MeasuresForm.LONG),
+        (("April", "May"), 1234567, MeasuresForm.LONG),
+    ],
+)
+def test_long_readings_make_a_list_of_the_measures(series, reading, form):
+    items = (replace(TIME, values=(55, reading)),)
+    assert replace(MEASURES, series=series, items=items).form is form
+
+
+def test_totals_and_shares():
+    assert PARTS.totals == (96, 90)
+    assert [PARTS.share(item.values[1], 1) for item in PARTS.items] == [
+        "16%",
+        "58%",
+        "27%",
+    ]
+    small = replace(PARTS, items=(Item("a", (999, 0)), Item("b", (1, 0))))
+    assert small.share(1, 0) == "<1%" and small.share(0, 0) == "0%"
+    assert small.share(0, 1) is None
+
+
+@pytest.mark.parametrize(
+    ("change", "form"),
+    [
+        ({}, TotalForm.BANDS),
+        ({"items": (Item("a", (1234567, 1)), Item("b", (1, 1)))}, TotalForm.TABLE),
+        ({"items": (Item("a", (24, 14)),)}, TotalForm.TABLE),
+        ({"items": PARTS.items + (Item("d", (1, 1)),)}, TotalForm.TABLE),
+        ({"items": (Item("a", (1000, 1000)), Item("b", (1, 1)))}, TotalForm.TABLE),
+        ({"items": (Item("a", (1000, 1000)), Item("b", (13, 13)))}, TotalForm.BANDS),
+        ({"items": (Item("a", (0, 0)), Item("b", (0, 0)))}, TotalForm.TABLE),
+        ({"items": (Item("a", (1, 0)), Item("b", (1, 0)))}, TotalForm.BANDS),
+    ],
+)
+def test_the_parts_choose_the_chart_of_a_total(change, form):
+    assert replace(PARTS, **change).total_form is form
+
+
+def test_a_zero_total_has_no_share_and_a_long_table_repeats_its_labels(render):
+    items = [{"name": f"part {index}", "values": [1, 0]} for index in range(29)]
+    content = {
+        "title": "a",
+        "caption": "b",
+        "series": ["c", "d"],
+        "total": "All",
+        "items": items,
+    }
+    page = render([activity("comparison", content)])[1]
+    assert page.count("No share") == 1 and page.count('scope="col">Part<') == 3
+    assert (
+        "Sin porcentaje"
+        in render([activity("comparison", content)], "--language", "es")[1]
+    )
+
+
+def test_a_comparison_without_total_is_as_it_was(render):
+    content = {
+        "title": "Times",
+        "caption": "Milliseconds.",
+        "series": ["Before", "After"],
+        "items": [{"name": "Cold start", "values": [480, 320]}],
+    }
+    page = render([activity("comparison", content)])[1]
+    body = page[page.index("<body") :]
+    mark = body[body.index("<svg") : body.index("</svg>") + 6]
+    assert body.replace(mark, "MARK") == (
+        '<body class="at-page">\n<section class="at-kit">\n<h2>MARKTimes</h2>\n'
+        "<figure><figcaption>Milliseconds.</figcaption>\n"
+        '<div class="at-key "><span>Before</span><span>After</span></div>\n'
+        '<ol role="list" class="at-bars at-vertical" style="--at-max:480.0;--at-digits:3">\n'
+        '<li><span>Cold start</span><span class="at-plot" aria-hidden="true">'
+        '<i style="--at-value:480.0"></i><i style="--at-value:320.0"></i></span>'
+        '<data value="480.0"><span class="at-sr">Before: </span>480</data>'
+        '<data value="320.0"><span class="at-sr">After: </span>320</data></li>\n'
+        "</ol></figure>\n</section>\n</body>\n</html>\n"
+    )

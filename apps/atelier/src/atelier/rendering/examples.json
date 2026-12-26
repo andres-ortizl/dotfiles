@@ -62,6 +62,141 @@
     "type": "ACTIVITY_SNAPSHOT"
   },
   {
+    "activityType": "atelier.comparison",
+    "content": {
+      "caption": "Median of 20 runs, in milliseconds. The steps run one after the other.",
+      "items": [
+        {
+          "name": "Read the index",
+          "values": [
+            110,
+            40
+          ]
+        },
+        {
+          "name": "Match the names",
+          "values": [
+            290,
+            210
+          ]
+        },
+        {
+          "name": "Draw the list",
+          "values": [
+            80,
+            70
+          ]
+        }
+      ],
+      "series": [
+        "Before",
+        "After"
+      ],
+      "title": "Where a search spends its time",
+      "total": "One search"
+    },
+    "messageId": "search-steps",
+    "type": "ACTIVITY_SNAPSHOT"
+  },
+  {
+    "activityType": "atelier.measures",
+    "content": {
+      "caption": "One run before and one after. The repeats ran the old code three more times.",
+      "items": [
+        {
+          "better": "lower",
+          "name": "Time",
+          "repeats": [
+            470,
+            495,
+            480
+          ],
+          "unit": "ms",
+          "values": [
+            480,
+            320
+          ]
+        },
+        {
+          "better": "higher",
+          "name": "Files found",
+          "of": 240,
+          "values": [
+            238,
+            240
+          ]
+        },
+        {
+          "better": "lower",
+          "name": "Memory",
+          "unit": "MB",
+          "values": [
+            96,
+            null
+          ]
+        }
+      ],
+      "series": [
+        "Before",
+        "After"
+      ],
+      "title": "What changed in the search"
+    },
+    "messageId": "search-run",
+    "type": "ACTIVITY_SNAPSHOT"
+  },
+  {
+    "activityType": "atelier.states",
+    "content": {
+      "caption": "The same checks on each build.",
+      "items": [
+        {
+          "name": "Open a folder",
+          "values": [
+            "Passed",
+            "Passed"
+          ]
+        },
+        {
+          "name": "Rename a file",
+          "values": [
+            "Failed",
+            "Passed"
+          ]
+        },
+        {
+          "name": "Network drive",
+          "values": [
+            "Passed",
+            null
+          ]
+        },
+        {
+          "name": "Locked folder",
+          "values": [
+            "Failed",
+            "Failed"
+          ]
+        }
+      ],
+      "order": [
+        [
+          "Failed"
+        ],
+        [
+          "Passed"
+        ]
+      ],
+      "series": [
+        "Monday",
+        "Friday"
+      ],
+      "title": "Which checks changed"
+    },
+    "messageId": "folder-checks",
+    "type": "ACTIVITY_SNAPSHOT"
+  },
+  {
     "activityType": "atelier.trend",
     "content": {
       "caption": "Each Monday, after the full scan.",

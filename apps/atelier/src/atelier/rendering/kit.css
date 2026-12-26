@@ -274,3 +274,191 @@
   .at-kit .at-log p { grid-column: 2 }
   .at-kit .at-close div { grid-template-columns: var(--at-close-compact) 1fr }
 }
+
+/* Measures, states and the parts of a total */
+.at-kit .at-guide {
+  display: flex; flex-wrap: wrap; gap: var(--at-s2) var(--at-s5); margin-top: var(--at-s3);
+  font: var(--at-small)/var(--at-label) var(--at-mono); color: var(--at-quiet);
+}
+.at-kit .at-guide b { font-weight: var(--at-bold) }
+.at-kit :is(.at-measures,.at-states,.at-parts) { margin-top: var(--at-s3) }
+.at-kit :is(.at-measures,.at-states,.at-parts) tbody :is(th,td) { padding-block: var(--at-s2); vertical-align: baseline }
+.at-kit :is(.at-measures,.at-states,.at-parts) th[scope="row"] { font: inherit; color: inherit }
+.at-kit :is(.at-measures,.at-states,.at-parts) td { font: var(--at-small)/var(--at-label) var(--at-mono) }
+.at-kit :is(.at-measures,.at-parts) :is(th,td):not(:first-child) { text-align: right }
+
+.at-kit .at-measures thead th:first-child { width: 30% }
+.at-kit .at-measures thead th:last-child { width: 36% }
+.at-kit .at-measures td:nth-child(3), .at-kit .at-diff strong { font-weight: var(--at-bold) }
+.at-kit .at-measures td small { display: inline-block; min-width: calc(var(--at-evidence) * 1ch); margin-left: var(--at-s3) }
+.at-kit .at-measures tbody :is(th,td) { padding-block: var(--at-s3) }
+.at-kit .at-measures tbody tr:has(+ .at-evidence) > * { padding-bottom: 0 }
+.at-kit .at-measures tbody .at-evidence td { border: 0; padding-top: 0; text-align: left; color: var(--at-quiet) }
+
+.at-kit .at-states tr > :first-child { width: 35% }
+.at-kit .at-states.at-rows tr > :first-child { width: 30% }
+.at-kit .at-states tr > :last-child { width: 17%; text-align: right }
+.at-kit .at-states .at-moved, .at-kit .at-states tbody:not(.at-steady) .at-net { font-weight: var(--at-bold) }
+.at-kit .at-states .at-steady tr:not(.at-head) > * { color: var(--at-quiet) }
+.at-kit .at-states .at-both { display: none }
+
+.at-kit .at-parts thead th:first-child { width: 40% }
+.at-kit .at-parts td:last-child { font-weight: var(--at-bold) }
+.at-kit .at-parts .at-share { display: inline-block; min-width: 5ch; color: var(--at-quiet); font-weight: var(--at-normal) }
+.at-kit .at-parts .at-total > :is(th,td) { border-top: var(--at-stroke) solid; font-weight: var(--at-bold); padding-top: var(--at-s3) }
+.at-kit .at-parts i {
+  display: inline-block; width: var(--at-s4); height: var(--at-s4); margin-right: var(--at-s3); vertical-align: -1px;
+}
+.at-kit .at-bands { display: grid; gap: var(--at-s3); margin-top: var(--at-s4) }
+.at-kit .at-bands > div {
+  display: grid; grid-template-columns: var(--at-value-col) 1fr; gap: var(--at-s3); align-items: center;
+  font: var(--at-small)/var(--at-label) var(--at-mono);
+}
+.at-kit .at-bands.at-above > div { grid-template-columns: 1fr; gap: var(--at-s1) }
+.at-kit .at-strip { display: flex; height: var(--at-s5) }
+.at-kit .at-strip i { flex: none; width: calc(var(--at-value) * 100% / var(--at-max)) }
+.at-kit :is(.at-bands,.at-parts) i.at-solid { background: currentColor }
+.at-kit :is(.at-bands,.at-parts) i.at-hatch {
+  background: repeating-linear-gradient(-45deg, currentColor 0 1.5px, transparent 1.5px 4px);
+  box-shadow: inset 0 0 0 var(--at-hair);
+}
+.at-kit :is(.at-bands,.at-parts) i.at-open { box-shadow: inset 0 0 0 var(--at-stroke) }
+
+@container at-frame (max-width: 620px) {
+  .at-kit .at-measures thead th:first-child { width: 35% }
+  .at-kit .at-measures thead th:last-child { width: 28% }
+  .at-kit .at-measures td small { display: block; min-width: 0; margin: 0 }
+  .at-kit .at-states.at-pair tr > :first-child { width: 36% }
+  .at-kit .at-states.at-pair tr > :last-child { width: 22% }
+  .at-kit .at-parts thead th:first-child { width: 36% }
+
+  /* Three or four series, and two with long labels: name and net, then every reading with its name. */
+  .at-kit .at-states:is(.at-rows,.at-long), .at-kit .at-states:is(.at-rows,.at-long) tbody { display: block }
+  .at-kit .at-states:is(.at-rows,.at-long) tr {
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--at-s2) var(--at-s3);
+    padding-block: var(--at-s3); border-top: var(--at-rule);
+  }
+  .at-kit .at-states:is(.at-rows,.at-long) tr > :nth-child(n) { border: 0; padding: 0; width: auto; max-width: 100% }
+  .at-kit .at-states:is(.at-rows,.at-long) tr:not(.at-head)::after { content: ""; order: 1; flex-basis: 100% }
+  .at-kit .at-states:is(.at-rows,.at-long) td:not(.at-net) {
+    order: 2; flex: 1 1 max(calc(var(--at-chars) * 1ch), calc(100% / var(--at-n) - var(--at-s3)));
+  }
+  .at-kit .at-states.at-long td:not(.at-net) { flex-basis: 100% }
+  .at-kit .at-states:is(.at-rows,.at-long) .at-net { margin-left: auto }
+  .at-kit .at-states:is(.at-rows,.at-long) td .at-sr {
+    display: block; position: static; clip-path: none; width: auto; height: auto;
+    color: var(--at-quiet); font-weight: var(--at-normal);
+  }
+  .at-kit .at-states:is(.at-rows,.at-long) .at-head th:not(:first-child) {
+    position: absolute; clip-path: inset(50%); width: var(--at-hair); height: var(--at-hair); overflow: hidden;
+  }
+  /* Two equal observations are said once. */
+  .at-kit .at-states.at-long .at-steady tr:not(.at-head)::after { display: none }
+  .at-kit .at-states.at-long .at-steady td:nth-of-type(1) { flex: 0 1 auto; margin-left: auto }
+  .at-kit .at-states.at-long .at-steady td:nth-of-type(n+2) {
+    position: absolute; clip-path: inset(50%); width: var(--at-hair); height: var(--at-hair); overflow: hidden;
+  }
+  .at-kit .at-states.at-long .at-steady td .at-sr { position: absolute; clip-path: inset(50%); width: var(--at-hair); height: var(--at-hair) }
+  .at-kit .at-states.at-long .at-steady .at-head th:first-child { flex: 1 }
+  .at-kit .at-states.at-long .at-both { display: inline; float: right }
+}
+
+/* States by column: the same rows stand up, so each series is said once. */
+@container at-frame (min-width: 320px) and (max-width: 620px) {
+  .at-kit .at-states.at-turned {
+    display: grid; grid-auto-flow: column; grid-template-columns: var(--at-time-col);
+    grid-auto-columns: minmax(0, 1fr); grid-template-rows: repeat(calc(var(--at-n) + 2), auto);
+  }
+  .at-kit .at-states.at-turned tbody { display: contents }
+  .at-kit .at-states.at-turned tr {
+    display: grid; grid-row: 1 / -1; grid-template-rows: subgrid; align-items: stretch; gap: 0; padding: 0; border: 0;
+  }
+  .at-kit .at-states.at-turned tr::after { display: none }
+  .at-kit .at-states.at-turned tr > :is(th,td):nth-child(n) {
+    order: 0; width: auto; margin: 0; padding-block: var(--at-s3); border-top: var(--at-rule); text-align: center;
+  }
+  .at-kit .at-states.at-turned .at-head > :is(th,td):nth-child(n) { position: static; clip-path: none; width: auto; height: auto; text-align: left }
+  .at-kit .at-states.at-turned .at-head > :is(th,td):first-child { font-size: 0 }
+  .at-kit .at-states.at-turned tr > th[scope="row"]:nth-child(n) { font-weight: var(--at-medium) }
+  .at-kit .at-states.at-turned tr > :is(th,td):last-child:nth-child(n) { border-top: var(--at-stroke) solid var(--at-ink) }
+  .at-kit .at-states.at-turned td .at-sr {
+    position: absolute; clip-path: inset(50%); width: var(--at-hair); height: var(--at-hair);
+  }
+}
+
+/* Measures as a list: name and change, the two readings, the evidence. The same rules are below for
+   long readings, because a container query cannot take a second width for them. */
+@container at-frame (max-width: 339px) {
+  .at-kit .at-measures thead { position: absolute; clip-path: inset(50%); width: var(--at-hair); height: var(--at-hair); overflow: hidden }
+  .at-kit .at-measures, .at-kit .at-measures tbody { display: block }
+  .at-kit .at-measures tr {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline;
+    column-gap: var(--at-s3); padding-block: var(--at-s3); border-top: var(--at-rule);
+  }
+  .at-kit .at-measures tr::after { content: ""; order: 1; flex-basis: 100% }
+  .at-kit .at-measures tbody tr > :nth-child(n) { border: 0; padding: 0; max-width: 100%; text-align: left }
+  .at-kit .at-measures th[scope="row"] { font-weight: var(--at-medium) }
+  .at-kit .at-measures td { order: 2 }
+  .at-kit .at-measures .at-change { display: contents }
+  .at-kit .at-measures .at-diff { margin-left: auto; font: var(--at-bold) var(--at-small)/var(--at-label) var(--at-mono) }
+  .at-kit .at-measures td small { order: 3; flex-basis: 100%; text-align: left }
+  .at-kit .at-measures td .at-sr {
+    position: static; clip-path: none; width: auto; height: auto; color: var(--at-quiet); font-weight: var(--at-normal);
+  }
+  .at-kit .at-measures tr:has(+ .at-evidence) { padding-bottom: 0 }
+  .at-kit .at-measures tbody .at-evidence { display: block; border: 0; padding-top: 0 }
+  .at-kit .at-measures .at-evidence::after { display: none }
+
+  .at-kit .at-states.at-pair:not(.at-long), .at-kit .at-states.at-pair:not(.at-long) tbody { display: block }
+  .at-kit .at-states.at-pair:not(.at-long) tr {
+    display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--at-s3);
+    padding-block: var(--at-s2); border-top: var(--at-rule);
+  }
+  .at-kit .at-states.at-pair:not(.at-long) tr > * { border: 0; padding: 0; width: auto; max-width: 100% }
+  .at-kit .at-states.at-pair:not(.at-long) tr:not(.at-head)::after { content: ""; order: 1; flex-basis: 100% }
+  .at-kit .at-states.at-pair:not(.at-long) td:not(.at-net) { order: 2 }
+  .at-kit .at-states.at-pair:not(.at-long) td:nth-of-type(1) { min-width: calc(var(--at-chars) * 1ch) }
+  .at-kit .at-states.at-pair:not(.at-long) :is(td:nth-of-type(2), .at-head th:nth-child(3))::before {
+    content: "\2192"; margin-right: var(--at-s3);
+  }
+  .at-kit .at-states.at-pair:not(.at-long) :is(.at-net, .at-head th:nth-child(2)) { margin-left: auto }
+  .at-kit .at-states.at-pair:not(.at-long) :is(.at-head th:last-child, .at-steady .at-head th:not(:first-child)) {
+    position: absolute; clip-path: inset(50%); width: var(--at-hair); height: var(--at-hair); overflow: hidden;
+  }
+  .at-kit .at-states.at-pair:not(.at-long) .at-steady .at-head th:first-child { flex: 1 }
+  .at-kit .at-states.at-pair:not(.at-long) .at-both { display: inline; float: right }
+  .at-kit .at-states.at-pair:not(.at-long) .at-steady tr:not(.at-head)::after { display: none }
+  .at-kit .at-states.at-pair:not(.at-long) .at-steady td:nth-of-type(1) { margin-left: auto; min-width: 0 }
+  .at-kit .at-states.at-pair:not(.at-long) .at-steady td:nth-of-type(n+2) {
+    position: absolute; clip-path: inset(50%); width: var(--at-hair); height: var(--at-hair); overflow: hidden;
+  }
+
+  /* The amounts take what they need, so that no number breaks; the names have the rest. */
+  .at-kit .at-parts thead th:first-child { width: auto }
+  .at-kit .at-parts thead th:not(:first-child) { width: calc((var(--at-digits) + 2) * 1ch) }
+  .at-kit .at-parts .at-share { display: block }
+}
+@container at-frame (min-width: 340px) and (max-width: 620px) {
+  .at-kit .at-measures.at-long thead { position: absolute; clip-path: inset(50%); width: var(--at-hair); height: var(--at-hair); overflow: hidden }
+  .at-kit .at-measures.at-long, .at-kit .at-measures.at-long tbody { display: block }
+  .at-kit .at-measures.at-long tr {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline;
+    column-gap: var(--at-s3); padding-block: var(--at-s3); border-top: var(--at-rule);
+  }
+  .at-kit .at-measures.at-long tr::after { content: ""; order: 1; flex-basis: 100% }
+  .at-kit .at-measures.at-long tbody tr > :nth-child(n) { border: 0; padding: 0; max-width: 100%; text-align: left }
+  .at-kit .at-measures.at-long th[scope="row"] { font-weight: var(--at-medium) }
+  .at-kit .at-measures.at-long td { order: 2 }
+  .at-kit .at-measures.at-long .at-change { display: contents }
+  .at-kit .at-measures.at-long .at-diff { margin-left: auto; font: var(--at-bold) var(--at-small)/var(--at-label) var(--at-mono) }
+  .at-kit .at-measures.at-long td small { order: 3; flex-basis: 100%; text-align: left }
+  .at-kit .at-measures.at-long td .at-sr {
+    position: static; clip-path: none; width: auto; height: auto; color: var(--at-quiet); font-weight: var(--at-normal);
+  }
+  .at-kit .at-measures.at-long tr:has(+ .at-evidence) { padding-bottom: 0 }
+  .at-kit .at-measures.at-long tbody .at-evidence { display: block; border: 0; padding-top: 0 }
+  .at-kit .at-measures.at-long .at-evidence::after { display: none }
+}
+@container at-frame (max-width: 239px) {
+  .at-kit :is(.at-bands, .at-parts i) { display: none }
+}
