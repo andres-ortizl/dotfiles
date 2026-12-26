@@ -184,3 +184,37 @@ def test_a_plan_is_a_tree_even_when_its_order_is_wrong():
         )
         assert page.count('class="at-branch"') == 3
         assert "After S1 and S2" in page and 'class="at-loop"' not in page
+
+
+def test_a_loop_shows_its_state_when_a_dependency_is_not_a_slice():
+    text = "### S1-a: One\n### S2-b: Two\n- **Depends on:** {}\n"
+    for written, shown in (
+        ("S1 (S1 adds the table)", "After S1<"),
+        ("S9", "After S9<"),
+        ("S1-S4", "After S1-S4<"),
+        ("every other slice", "After every other slice<"),
+    ):
+        status = loop_status(Loop(parse_plan(text.format(written))))
+        assert shown in loop_page("epic", status, "now")
+
+
+def test_the_page_never_replaces_its_data(atelier, tmp_path):
+    data = tmp_path / "data.json"
+    data.write_text("[]")
+    code, _, err = atelier("render", str(data), str(data))
+    assert (code, data.read_text()) == (1, "[]") and "its own data" in err
+
+
+def test_times_in_one_minute_are_told_apart(render):
+    points = [
+        {"at": f"2026-03-02T10:00:{second}", "values": [1]} for second in ("05", "20")
+    ]
+    content = {
+        "title": "a",
+        "caption": "b",
+        "unit": "s",
+        "series": ["c"],
+        "points": points,
+    }
+    page = render([activity("trend", content)])[1]
+    assert "10:00:05" in page and "10:00:20" in page

@@ -127,7 +127,8 @@ class Plan:
 
     def dependencies(self, slice_id: str) -> list[str]:
         text = self.slices[slice_id].text("Depends on")
-        return [self.slice_id(name) for name in re.findall(r"\bS\d+[a-z0-9-]*", text)]
+        names = re.findall(r"\bS\d+[a-z0-9-]*", text)
+        return list(dict.fromkeys(map(self.slice_id, names)))
 
     def new_files(self, slice_id: str) -> set[str]:
         """The files that this slice and the ones before it add."""

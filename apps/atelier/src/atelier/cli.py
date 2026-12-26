@@ -481,6 +481,8 @@ def render_command(
         return
     if not data or not target:
         raise AtelierError("give the data and the page; --examples prints the data")
+    if data.resolve() == target.resolve():
+        raise AtelierError(f"the page would replace its own data, {data}")
     write_page(target, page(target.stem, read_page(data), language))
     print(target)
 

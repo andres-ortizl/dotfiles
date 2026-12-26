@@ -98,11 +98,15 @@ def option_html(letter: str, option: Option, is_picked: bool) -> str:
 
 def comparison_html(comparison: Comparison) -> str:
     items = "\n".join(bar_html(item, comparison.series) for item in comparison.items)
+    # Every row is its own grid: one width for all of them keeps the bars on one scale.
+    longest = max(
+        len(number(value)) for one in comparison.items for value in one.values
+    )
     return section(
         comparison.title,
         f"<figure><figcaption>{escape(comparison.caption)}</figcaption>",
         key_html(comparison.series),
-        f'<ol role="list" class="at-bars {comparison.form}" style="--at-max:{comparison.largest}">',
+        f'<ol role="list" class="at-bars {comparison.form}" style="--at-max:{comparison.largest};--at-digits:{longest}">',
         f"{items}\n</ol></figure>",
     )
 
@@ -131,10 +135,11 @@ def trend_html(trend: Trend, words: dict[str, str]) -> str:
     low, high = trend.range
     first, last = trend.points[0], trend.points[-1]
     width = 100 * (len(trend.points) - 1)
+    has_seconds = any(point.at.second for point in trend.points)
 
     def when(time: datetime) -> str:
         if trend.is_one_day:
-            return f"{time:%H:%M}"
+            return f"{time:%H:%M:%S}" if has_seconds else f"{time:%H:%M}"
         return f"{time:%Y-%m-%d}" if is_midnight(time) else f"{time:%Y-%m-%d %H:%M}"
 
     def line(index: int) -> str:

@@ -66,7 +66,8 @@ def row(item: SliceStatus) -> str:
 
 def goal(item: SliceStatus) -> str:
     text = item.progress.slice.text("Goal") or item.progress.slice.name
-    after = " and ".join(map(short, item.after))
+    written = escape(item.progress.slice.text("Depends on"))
+    after = " and ".join(map(short, item.after)) or written
     return (
         f"{escape(text)}<small>{f'After {after}' if after else 'No dependency'}</small>"
     )

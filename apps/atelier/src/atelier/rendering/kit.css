@@ -236,13 +236,14 @@
 .at-kit .at-vertical data + data { text-align: left }
 .at-kit .at-vertical .at-plot + data:last-child { grid-column: 1 / span 2; text-align: center }
 .at-kit .at-horizontal li {
+  --at-value-col: max(64px,calc((var(--at-digits) + 1) * 1ch));
   grid-template-columns: var(--at-name-width) 1fr var(--at-value-col); gap: var(--at-s3);
   border-top: var(--at-rule); padding-block: var(--at-s3);
 }
 .at-kit .at-horizontal li:has(data + data) { grid-template-columns: var(--at-name-width) 1fr var(--at-value-col) var(--at-value-col) }
 .at-kit .at-horizontal .at-plot { flex-direction: column }
 .at-kit .at-horizontal i { height: var(--at-s3); width: max(var(--at-stroke),calc(var(--at-value) * 100% / var(--at-max))) }
-.at-kit .at-horizontal data { text-align: right }
+.at-kit .at-horizontal data { text-align: right; white-space: nowrap }
 @container at-frame (max-width: 620px) {
   .at-kit .at-horizontal li { grid-template-columns: 1fr var(--at-value-col); gap: var(--at-s2) var(--at-s3) }
   .at-kit .at-horizontal li:has(data + data) { grid-template-columns: 1fr var(--at-value-col) var(--at-value-col) }
