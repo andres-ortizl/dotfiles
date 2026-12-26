@@ -55,15 +55,31 @@ EXIT_NOT_READY = 3
 AGENT_TIMEOUT = 4 * 3600
 STATUS_SCHEMA = 4
 
+HELP = """Runs coding agents of any harness: their roles, loops of slices, and what their pull requests wait for.
+
+A loop is a job with a plan that the user approves. <loop> is its folder,
+~/.artifacts/<repo>/loops/<name>/, with the plan in plan.md. A slice is one piece of that plan,
+such as S3.
+
+The usual order: rehearse the plan, record loop.started when the user approves it, run the slices
+(or assignment and submit, for each agent by hand), record pr.opened for each PR that you open, and
+land the slices when their PRs merged. At any moment, status says what comes next, log what
+happened, and pr what blocks the PRs.
+
+Without a loop: pr with the PRs, render, run-at-sha and install.
+"""
+
 app = typer.Typer(
     add_completion=False,
     rich_markup_mode=None,
     pretty_exceptions_enable=False,
-    help="Runs coding agents of any harness: their roles, loops of slices, and what their pull requests wait for.",
+    help=HELP,
 )
 
 
-LoopArgument = Annotated[Path, typer.Argument(help="The loop folder")]
+LoopArgument = Annotated[
+    Path, typer.Argument(help="The loop folder, ~/.artifacts/<repo>/loops/<name>")
+]
 
 
 HtmlOption = Annotated[
@@ -120,7 +136,9 @@ def install_command(
         Path, typer.Argument(help="The folder with roles/ and models.toml")
     ],
 ) -> None:
-    """Write the roles where each harness that is here looks for them."""
+    """Write the roles where each harness looks for them.
+
+    It skips a harness that is not on this machine."""
     try:
         written = install_roles(agents.resolve(), Path.home())
     except OSError as error:
@@ -220,9 +238,9 @@ def rehearse_command(
         typer.Argument(metavar="[SLICE]...", help="Only these; without any, every one"),
     ] = None,
 ) -> None:
-    """Run the checks of the plan before the work, to find now the ones that cannot run.
+    """Run the checks of the plan before the work starts.
 
-    Run it in a checkout of the base. A check may fail here; it may not fail to start. The outputs
+    It finds now the ones that cannot run. Run it in a checkout of the base. A check may fail here; it may not fail to start. The outputs
     are in <loop>/evidence/rehearsal/. The checks marked (paid) and `pending user` do not run.
     """
     folder = open_loop(loop)
@@ -273,9 +291,10 @@ def assignment_command(
         typer.Option("--here", help="Work in the main checkout, not in a new worktree"),
     ] = False,
 ) -> None:
-    """Prepare the next round of a slice and print the work; the agent that does it runs this.
+    """Prepare the next round of a slice and print the work.
 
-    In a linked worktree it uses that one, on a new branch when --base is not its HEAD. In the main
+    The agent that does the work runs this. What it prints has the fields of the report and the
+    command that hands it in. In a linked worktree it uses that one, on a new branch when --base is not its HEAD. In the main
     checkout it makes a worktree. Later rounds go on in the same place. Asking again for a round
     without a report prints it again.
     """
@@ -296,7 +315,9 @@ def assignment_command(
 def submit_command(
     loop: LoopArgument,
     slice_name: SliceArgument,
-    report: Annotated[Path, typer.Argument(help="The report, as JSON")],
+    report: Annotated[
+        Path, typer.Argument(help="The report, as JSON; `assignment` prints its fields")
+    ],
 ) -> None:
     """Hand in the report of the open assignment of a slice.
 
@@ -329,9 +350,9 @@ def run_command(
         typer.Option("--base", help="The commit that a slice without work starts from"),
     ] = None,
 ) -> None:
-    """Start the agents of some slices, coder and reviewer in turn, until each one passes or waits for the user.
+    """Start the agents of some slices, coder and reviewer in turn.
 
-    The plan says which harness and model each role has: `**Agents:** coder = pi:openai/gpt:high,
+    Each slice goes on until it passes or waits for the user. The plan says which harness and model each role has: `**Agents:** coder = pi:openai/gpt:high,
     reviewer = claude:opus`. Without that line, [agents] of ~/.config/atelier/<repo>.toml does, and
     then claude. What each agent printed is in <loop>/scratch/<slice>/. Several slices at once get a
     worktree each. A slice whose agent died goes on when you name it.
@@ -367,9 +388,9 @@ def status(
     ] = False,
     html: HtmlOption = None,
 ) -> None:
-    """Where each slice of a loop is and what it waits for, from its events.
+    """Where each slice of a loop is and what it waits for.
 
-    It does not ask GitHub: `atelier pr` does. The page of a loop that nobody approved yet is the tree
+    It reads the events and does not ask GitHub: `atelier pr` does. The page of a loop that nobody approved yet is the tree
     of its plan.
     """
     folder = open_loop(loop)
@@ -471,9 +492,9 @@ def render_command(
         bool, typer.Option("--examples", help="Print one of each component, to copy")
     ] = False,
 ) -> None:
-    """Make a page from data: a decision, a comparison, a trend, a history or a closing note.
+    """Make a page from data, such as a decision or a comparison.
 
-    Give what you want to show, never how. The data chooses the form, such as columns or rows and
+    Also a trend, a history or a closing note; --examples prints the data of each one. Give what you want to show, never how. The data chooses the form, such as columns or rows and
     the direction of the bars. A decision always comes first.
     """
     if examples:
@@ -495,9 +516,9 @@ def land_command(
         typer.Argument(metavar="[SLICE]...", help="Only these; else all with a PR"),
     ] = None,
 ) -> None:
-    """Close the slices whose PRs merged, and remove their scratch files.
+    """Close the slices whose PRs merged.
 
-    It asks GitHub first. It does not remove worktrees: `wx rm <branch>` does.
+    It asks GitHub first, and removes their scratch files. It does not remove worktrees: `wx rm <branch>` does.
     """
     events, waiting = land(names or [], open_loop(loop), GitHub(), clock)
     for event in events:
@@ -517,9 +538,9 @@ def run_at_sha(
         list[str] | None, typer.Argument(help="Arguments for pytest, after --")
     ] = None,
 ) -> None:
-    """Run the worktree's own tests against another commit's source, so a new test fails at the parent commit.
+    """Show that a new test fails on the code of an older commit.
 
-    Adds a detached worktree at SHA and maps each editable install of the worktree's .venv to the same
+    It runs the worktree's own tests against the source of that commit. Adds a detached worktree at SHA and maps each editable install of the worktree's .venv to the same
     path there. It runs the venv's pytest with those paths first and without the venv's own .pth files,
     then removes the detached worktree. Exits with pytest's code.
     """

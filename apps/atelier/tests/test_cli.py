@@ -201,7 +201,10 @@ def test_record_help_lists_the_types_with_their_fields(atelier):
 
 
 def test_help(atelier):
-    assert "run-at-sha" in atelier()[1]
+    out = atelier()[1]
+    commands = out.partition("Commands:")[2]
+    assert "run-at-sha" in commands and "..." not in commands
+    assert "~/.artifacts/<repo>/loops/<name>/" in out
     for command in ("record", "log", "status", "pr", "run-at-sha"):
         code, out, _ = atelier(command, "--help")
         assert code == 0 and out.count("Example:") == 1
