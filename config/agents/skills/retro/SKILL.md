@@ -48,4 +48,5 @@ Show the user one table: the evidence | the place | the text before and after | 
 
 - Try a change to a role or to `AGENTS.md` with a real agent on a small task that failed before.
 - Follow the instructions of the repository that holds the text to install and commit it.
+- Read the notepad of the repository, `~/.artifacts/<repo>/notepad.md`. Remove the lines that are done, and ask the user about the ones that look stale.
 - In a loop, close each notice with its result, as the `atelier` skill says.

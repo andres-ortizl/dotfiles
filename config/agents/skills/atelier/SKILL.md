@@ -46,7 +46,7 @@ Record each answer of the user as a `decision.made --by user` on its slice. A sl
 
 ## Plan
 
-1. Make the folder and copy [`templates/plan.md`](templates/plan.md) into it as `plan.md`.
+1. Read the notepad of the repository, `~/.artifacts/<repo>/notepad.md`, for ideas that belong here. Make the folder and copy [`templates/plan.md`](templates/plan.md) into it as `plan.md`.
 2. Send `explorer` to map the code. Put its map under "Code map", with files by symbol and not by line.
 3. Write the slices. Each one is a behaviour that somebody can check, small enough for one review. Put first the one that can prove the plan wrong.
    - When a slice is of a kind that the `coding` skill or the profile of the repository lists, cite the file in it and turn its rules into checks and constraints.
@@ -135,5 +135,5 @@ When the user says that something merged:
 The last step of every loop. Follow the `retro` skill. What a loop adds:
 
 1. Its evidence is `atelier log <loop> --type notice.raised --open`, the decisions, the follow-ups and the reports with a check that failed (`--type report.rejected`).
-2. Close each notice and follow-up: `atelier record <loop> item.closed closes=L12 result=used ref=<where>`. The other results are `fixed`, `issue` and `dup` (with `ref`), and `dropped` (with `why`).
+2. Close each notice and follow-up: `atelier record <loop> item.closed closes=L12 result=used ref=<where>`. For one that is left for later, write it in the notepad and close it with `result=issue ref=notepad`. The other results are `fixed`, `issue` and `dup` (with `ref`), and `dropped` (with `why`).
 3. Record `loop.finished --slice plan retro="..."`. The program refuses it while something is open.

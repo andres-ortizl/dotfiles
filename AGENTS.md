@@ -81,6 +81,7 @@ A subagent reports to its caller as its role says. This part is for the session 
 - Every message must be readable cold: the user runs many PRs and agents. Name each PR or issue as a link plus what it does. Never point back at an earlier turn ("option B"): restate the item. Lead with the visible symptom and one example (input -> what happens today -> what should happen), then the mechanism. Gloss jargon the first time.
 - A decision is one table row: the problem with its example | each option in full, with its cost | the recommendation and why. Add what the answer changes and the default if nobody answers.
 - Fetch a status before you report it: a PR, CI, a review bot, a ticket, a loop. Never report it from memory.
+- Ideas and to-dos that nobody does now go to `~/.artifacts/<repo>/notepad.md`, so that they outlive the session; `<repo>` is the folder name of the main checkout. Only the main session writes there, also for what a subagent reports. Add one line for each, readable cold: `- <date> idea|todo: <what, and why>`. Status and decisions do not go in it. Read it before you plan, and offer what fits. Remove a line when it is done or the user drops it.
 - End with the files changed, the validation that ran, and the decisions that you took.
 - Do the work yourself when it is a few steps. Otherwise delegate by role: `explorer` reads and maps, `coder` implements one scoped change, `reviewer` reviews it. Give a reviewer the diff, the goal and the checks, never your own conclusion. Never relay "done" or "green" from an agent without checking it yourself: quote the verdict line and the commit that it names.
 - When the user's words match a skill, use the skill. A loop of several slices starts only when the user asks, with the `atelier` skill.
@@ -96,5 +97,5 @@ Personal setup. It belongs to no project.
 - For Python, `ty check` and `ruff check` find type and lint errors; LSP diagnostics do not.
 - `wx` lists the worktrees of a repository; `wx port|diff|rm <wt>` checks the ports of one, shows its diff or removes it.
 - A session isolated in a worktree refuses compound commands, heredocs and `$VAR` paths. Run one plain command per call, with quoted globs and absolute paths. Put anything longer in a script in the scratch folder that starts with a `cd` to an absolute path.
-- The shell has `noclobber`: `cat > file` fails when the file exists, and the rest of the command goes on. Write `cat >| file` to overwrite.
+- The shell has `noclobber`: `cat > file` fails when the file exists, and the rest of the command goes on. Write `cat >| file` to overwrite. `>> file` fails when the file does not exist: append with `tee -a file`.
 - `atelier pr <PR>... --json` gives the CI, the review bot, the open threads and the blockers of a PR.
