@@ -170,6 +170,16 @@ class Finding:
     data: Mapping[str, object] = field(default_factory=dict)
 
 
+class Standing(StrEnum):
+    """In the order in which they need a person."""
+
+    READY = "ready"
+    BLOCKED = "blocked"
+    WAITING = "waiting"
+    MERGED = "merged"
+    CLOSED = "closed"
+
+
 @dataclass(frozen=True)
 class Assessment:
     """A PR with what stops its merge and what is only worth knowing."""
@@ -187,8 +197,21 @@ class Assessment:
         """True while CI, the bot or the host still has an answer to give."""
         return any(blocker.kind in SETTLES_BY_ITSELF for blocker in self.blockers)
 
+    @property
+    def standing(self) -> Standing:
+        if not self.pull_request.is_open:
+            return Standing(self.pull_request.state)
+        if self.ready:
+            return Standing.READY
+        only_time = all(b.kind in SETTLES_BY_ITSELF for b in self.blockers)
+        return Standing.WAITING if only_time else Standing.BLOCKED
+
     def blocked_by(self, finding: Finding) -> Self:
         return replace(self, blockers=(*self.blockers, finding))
+
+
+def counted(count: int, name: str) -> str:
+    return f"{count} {name}" if count == 1 else f"{count} {name}s"
 
 
 def assess(pr: PullRequest) -> Assessment:
@@ -222,7 +245,9 @@ def ci_blocker(pr: PullRequest) -> Finding | None:
             return Finding(FindingKind.CI_PENDING, "no CI checks yet")
         case CiState.PENDING:
             pending = len(pr.check_names(CheckOutcome.PENDING))
-            return Finding(FindingKind.CI_PENDING, f"{pending} CI checks pending")
+            return Finding(
+                FindingKind.CI_PENDING, f"{counted(pending, 'CI check')} pending"
+            )
     return None
 
 
@@ -230,7 +255,9 @@ def review_blocker(pr: PullRequest) -> Finding | None:
     if pr.review is None:
         return Finding(FindingKind.BOT_MISSING, "no Greptile score")
     if pr.review.score < REVIEW_THRESHOLD:
-        return Finding(FindingKind.BOT_BELOW_THRESHOLD, f"{pr.review.score}/5")
+        return Finding(
+            FindingKind.BOT_BELOW_THRESHOLD, f"Greptile score {pr.review.score}/5"
+        )
     return None
 
 
@@ -246,7 +273,7 @@ def stale_review_notes(pr: PullRequest) -> tuple[Finding, ...]:
 def threads_blocker(pr: PullRequest) -> Finding | None:
     if not pr.open_threads:
         return None
-    detail = f"{pr.open_threads} Greptile threads open"
+    detail = f"{counted(pr.open_threads, 'Greptile thread')} open"
     return Finding(FindingKind.OPEN_THREADS, detail, {"count": pr.open_threads})
 
 
@@ -272,7 +299,7 @@ def base_blocker(pr: PullRequest) -> Finding | None:
         return None
     return Finding(
         FindingKind.BASE_MOVED,
-        f"{moved.commits} commits on {pr.base} since the merge base touch {len(overlap)} files of this PR",
+        f"{counted(moved.commits, 'commit')} on {pr.base} since the merge base touched {counted(len(overlap), 'file')} of this PR",
         {"commits": moved.commits, "files": overlap},
     )
 

@@ -7,6 +7,7 @@ from rich.console import Console
 from rich.markup import escape as escape_markup
 from rich.table import Table
 
+from atelier.domain.pull_request import counted
 from atelier.rendering.pull_requests import uses_colour
 from atelier.usecases.track import LoopStatus, SliceStatus
 
@@ -99,4 +100,4 @@ def summary(status: LoopStatus) -> str:
         return "finished"
     states = [item.progress.state for item in status.slices]
     counts = ", ".join(f"{states.count(s)} {s}" for s in dict.fromkeys(states))
-    return f"{counts}; {status.followups} follow-ups and {status.notices} notices open"
+    return f"{counts}; {counted(status.followups, 'follow-up')} and {counted(status.notices, 'notice')} open"

@@ -30,7 +30,6 @@
   --at-s6: 24px;
   --at-s7: 32px;
   --at-row: 20px;
-  --at-id-col: 40px;
   --at-time-compact: 48px;
   --at-time-col: 56px;
   --at-value-col: 64px;
@@ -43,9 +42,6 @@
   --at-done-shape: polygon(0 0,100% 0,100% 100%,0 100%,0 0,14% 14%,14% 86%,86% 14%,14% 14%);
   --at-check-shape: polygon(0 50%, 15% 35%, 38% 58%, 85% 11%, 100% 26%, 38% 88%);
   --at-name-width: 32%;
-  --at-check-width: 13%;
-  --at-stack-width: 35%;
-  --at-goal-width: 39%;
   --at-bar-width: min(24%,24px);
   --at-heavy: 4px;
   --at-dash: 6px;
@@ -84,7 +80,7 @@
   display: flex; align-items: center; gap: var(--at-s3);
 }
 .at-kit a { color: inherit }
-.at-kit > p + :is(table,.at-tree,.at-empty) { margin-top: var(--at-s3) }
+.at-kit > :is(p,.at-guide) + :is(table,.at-tree,.at-empty) { margin-top: var(--at-s3) }
 .at-kit h2 svg { width: var(--at-s5); height: var(--at-s5); flex: none }
 .at-kit h3 { font: inherit; font-weight: var(--at-medium) }
 .at-kit :where(strong,b) { font-weight: var(--at-medium) }
@@ -95,8 +91,9 @@
 .at-kit .at-empty { border-top: var(--at-rule); padding-block: var(--at-s3) }
 .at-kit :where(.at-options li,.at-log li,.at-close div,.at-branch) {
   display: grid; gap: var(--at-s3); align-items: baseline;
-  padding-block: var(--at-s3); border-top: var(--at-rule);
+  padding-block: var(--at-s2); border-top: var(--at-rule);
 }
+.at-kit .at-options li { padding-block: var(--at-s3) }
 .at-kit :where(.at-options,.at-log,.at-close,.at-tree,.at-bars) * { min-width: 0 }
 
 /* Decisions */
@@ -143,53 +140,36 @@
 .at-kit .at-pr-open::before { border: var(--at-heavy) double }
 .at-kit .at-merged::before { background: currentColor }
 .at-kit .at-blocked::before { border-width: var(--at-heavy) 0 }
-.at-kit :is(.at-passed,.at-done,.at-stopped)::before { background: currentColor; border: 0 }
-.at-kit .at-passed::before {
+.at-kit :is(.at-passed,.at-ready,.at-done,.at-stopped,.at-closed)::before { background: currentColor; border: 0 }
+.at-kit :is(.at-passed,.at-ready)::before {
   clip-path: var(--at-check-shape);
 }
 .at-kit .at-done::before {
   clip-path: var(--at-done-shape);
 }
-.at-kit .at-stopped::before {
+.at-kit :is(.at-stopped,.at-closed)::before {
   clip-path: var(--at-stop-shape);
 }
 
 /* Status and pull requests */
 .at-kit table { width: 100%; border-collapse: collapse; text-align: left; table-layout: fixed; font: inherit }
-.at-kit :where(th,td) { padding: var(--at-s3) var(--at-s3) var(--at-s3) 0; vertical-align: top; border-top: var(--at-rule) }
+.at-kit :where(th,td) { padding: var(--at-s2) var(--at-s3) var(--at-s2) 0; vertical-align: baseline; border-top: var(--at-rule) }
 .at-kit :where(th,td):last-child { padding-right: 0 }
-.at-kit th { font: var(--at-small)/var(--at-label) var(--at-mono); text-align: inherit; padding-block: var(--at-s2) }
-.at-kit td small { display: block }
-.at-kit .at-loop th:first-child { width: var(--at-id-col) }
-.at-kit .at-loop th:nth-child(2) { width: var(--at-goal-width) }
-.at-kit .at-loop th:nth-child(3) { width: var(--at-state-col) }
-.at-kit .at-loop th:nth-child(4) { width: var(--at-value-col) }
+.at-kit th { font: var(--at-small)/var(--at-label) var(--at-mono); text-align: inherit }
+.at-kit th[scope="row"] { font: inherit; color: inherit }
+.at-kit :is(th,.at-name) small { display: block; font-weight: var(--at-normal) }
+.at-kit .at-name { display: grid; grid-template-columns: var(--at-s6) 1fr; gap: var(--at-s3); align-items: baseline }
+.at-kit :is(.at-loop,.at-pulls) td:not(.at-wide) { font: var(--at-small)/var(--at-label) var(--at-mono) }
+.at-kit :is(.at-loop,.at-pulls) thead th:last-child { width: var(--at-label-col) }
+.at-kit .at-loop thead th:first-child { width: 42% }
+.at-kit .at-loop thead th:nth-child(2) { width: var(--at-time-col) }
+.at-kit .at-pulls thead th:first-child { width: 28% }
+.at-kit .at-pulls thead th:is(:nth-child(2),:nth-child(3),:nth-child(4)) { width: var(--at-value-col) }
 .at-kit .at-action { display: inline-block; padding: var(--at-s1) var(--at-s3); font-weight: var(--at-medium) }
-.at-kit .at-loop tr:has(.at-action) td:nth-child(2) { font-weight: var(--at-medium) }
-.at-kit .at-pulls th:first-child { width: var(--at-stack-width) }
-.at-kit .at-pulls th:is(:nth-child(2),:nth-child(3),:nth-child(4)) { width: var(--at-check-width) }
-@container at-frame (max-width: 620px) {
-  .at-kit :is(.at-loop,.at-pulls) thead { position: absolute; clip-path: inset(50%); width: var(--at-hair); height: var(--at-hair); overflow: hidden }
-  .at-kit :is(.at-loop,.at-pulls, .at-loop tbody,.at-pulls tbody) { display: block }
-  .at-kit :is(.at-loop,.at-pulls) tr {
-    display: grid; gap: var(--at-s2) var(--at-s3); padding-block: var(--at-s3); border-top: var(--at-rule);
-  }
-  .at-kit :is(.at-loop,.at-pulls) td { border: 0; padding: 0 }
-  .at-kit :is(.at-loop,.at-pulls) .at-sr { position: static; clip-path: none; width: auto; height: auto; font: var(--at-small)/var(--at-label) var(--at-mono) }
-  .at-kit td small { font-weight: var(--at-normal) }
-  .at-kit .at-loop tr { grid-template-columns: var(--at-s6) 1fr auto }
-  .at-kit .at-loop td:nth-child(2) { font-weight: var(--at-medium); grid-column: 2/-1 }
-  .at-kit .at-loop td:nth-child(3) { grid-column: 2 }
-  .at-kit .at-loop td:last-child { grid-column: 2/-1 }
-  .at-kit .at-pulls tr { grid-template-columns: repeat(3,1fr) }
-  .at-kit .at-pulls td:is(:first-child,:last-child) { grid-column: 1/-1 }
-  .at-kit .at-pulls td:not(:last-child) .at-sr { display: block }
-}
+.at-kit .at-loop tr:has(.at-action) .at-name { font-weight: var(--at-medium) }
 
 /* Plan */
 .at-kit .at-tree { --at-step: var(--at-s7) }
-.at-kit .at-branch { grid-template-columns: var(--at-s6) 1fr var(--at-label-col) }
-.at-kit .at-branch small { display: block }
 .at-kit .at-tree li { position: relative }
 .at-kit .at-tree ol { padding-left: var(--at-step) }
 .at-kit .at-tree ol > li::before,
@@ -208,8 +188,7 @@
 }
 @container at-frame (max-width: 620px) {
   .at-kit .at-tree { --at-step: var(--at-s6) }
-  .at-kit .at-branch { grid-template-columns: var(--at-row) 1fr; row-gap: var(--at-s2) }
-  .at-kit .at-branch .at-state { grid-column: 2 }
+  .at-kit .at-name { grid-template-columns: var(--at-row) 1fr }
 }
 
 /* Comparison */
@@ -282,8 +261,6 @@
 }
 .at-kit .at-guide b { font-weight: var(--at-bold) }
 .at-kit :is(.at-measures,.at-states,.at-parts) { margin-top: var(--at-s3) }
-.at-kit :is(.at-measures,.at-states,.at-parts) tbody :is(th,td) { padding-block: var(--at-s2); vertical-align: baseline }
-.at-kit :is(.at-measures,.at-states,.at-parts) th[scope="row"] { font: inherit; color: inherit }
 .at-kit :is(.at-measures,.at-states,.at-parts) td { font: var(--at-small)/var(--at-label) var(--at-mono) }
 .at-kit :is(.at-measures,.at-parts) :is(th,td):not(:first-child) { text-align: right }
 
@@ -332,7 +309,7 @@
     position: absolute; clip-path: inset(50%); width: var(--at-hair); height: var(--at-hair); overflow: hidden;
   }
   .at-kit .at-rows thead, .at-kit .at-rows thead tr { display: block }
-  .at-kit .at-states.at-rows thead th:first-child { display: block; width: auto }
+  .at-kit .at-rows thead th:first-child:nth-child(1) { display: block; width: auto }
   .at-kit :is(.at-measures,.at-rows) tbody tr {
     display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--at-s2) var(--at-s4);
     padding-block: var(--at-s2); border-top: var(--at-rule);
@@ -349,6 +326,10 @@
     position: static; clip-path: none; width: auto; height: auto; color: var(--at-quiet); font-weight: var(--at-normal);
   }
   .at-kit .at-rows td .at-sr { display: block }
+  .at-kit :is(.at-loop,.at-pulls) tbody th { flex: 1 1 0 }
+  .at-kit .at-rows tbody td.at-wide { flex-basis: 100% }
+  .at-kit .at-rows tbody td:empty { display: none }
+  .at-kit .at-loop tbody td:not(.at-net) { padding-left: calc(var(--at-row) + var(--at-s3)) }
 }
 @container at-frame (width < 340px) {
   /* The amounts take what they need, so that no number breaks; the names have the rest. */

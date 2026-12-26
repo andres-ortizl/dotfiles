@@ -24,7 +24,17 @@ from atelier.domain.page import (
     in_order,
     number,
 )
-from atelier.rendering.kit import document, empty, named, paragraph, section, table
+from atelier.rendering.kit import (
+    counted,
+    document,
+    empty,
+    folded,
+    guide,
+    named,
+    paragraph,
+    section,
+    table,
+)
 
 EXAMPLES = files("atelier.rendering").joinpath("examples.json")
 ARROWS = {Goal.HIGHER: "\N{UPWARDS ARROW}", Goal.LOWER: "\N{DOWNWARDS ARROW}"}
@@ -66,7 +76,8 @@ WORDS = {
         "net": "Net",
         "count better": "better",
         "count worse": "worse",
-        "count same": "same",
+        "count same": "back to the first",
+        "count steady": "unchanged",
         "count tied": "tied",
         "count unranked": "unranked",
         "count missing": "missing",
@@ -108,7 +119,8 @@ WORDS = {
         "net": "Balance",
         "count better": "a mejor",
         "count worse": "a peor",
-        "count same": "sin cambios",
+        "count same": "como al principio",
+        "count steady": "sin cambios",
         "count tied": "en empate",
         "count unranked": "sin clasificar",
         "count missing": "sin datos",
@@ -300,11 +312,10 @@ def measures_html(measures: Measures, words: dict[str, str]) -> str:
     columns = [words["measure"], *measures.series, words["change"]]
     if repeated:
         columns.append(words["variation"])
-    guide = "".join(f"<span>{note}</span>" for note in notes)
     return section(
         measures.title,
         f"<figure><figcaption>{escape(measures.caption)}</figcaption>",
-        f'<div class="at-guide">{guide}</div>',
+        guide(notes),
         table("at-measures", columns, rows) + "</figure>",
     )
 
@@ -346,11 +357,10 @@ def amount_of_change(measure: Measure, amount: float, words: dict[str, str]) -> 
 
 def states_html(states: States, words: dict[str, str]) -> str:
     changed, steady = states.groups
-    counts = "".join(
-        f"<span><b>{count}</b> {words[f'count {net}']}</span>"
-        for net, count in states.counts
-    )
-    body = [f'<div class="at-guide">{counts}</div>']
+    counts = [counted(count, words[f"count {net}"]) for net, count in states.counts]
+    if steady:
+        counts.append(counted(len(steady), words["count steady"]))
+    body = [guide(counts)]
     if changed:
         has_gaps = any(None in item.values for item in changed)
         label = words["with gaps" if has_gaps else "with changes"]
@@ -372,14 +382,10 @@ def states_html(states: States, words: dict[str, str]) -> str:
 
 
 def steady_html(items: tuple[Observed, ...], words: dict[str, str]) -> str:
-    """One line for each state, because a row for each item only says the same again."""
-    lines = []
-    for state in dict.fromkeys(item.values[0] for item in items):
-        names = [item.name for item in items if item.values[0] == state]
-        label = f"{state} \N{MIDDLE DOT} {len(names)}:"
-        lines.append(paragraph(", ".join(names), label))
-    heading = f"<p>{words['steady']} \N{MIDDLE DOT} {len(items)}</p>"
-    return f'<div class="at-steady">\n{heading}\n{"\n".join(lines)}\n</div>'
+    groups: dict[str, list[str]] = {}
+    for item in items:
+        groups.setdefault(str(item.values[0]), []).append(escape(item.name))
+    return folded(groups.items(), f"{words['steady']} \N{MIDDLE DOT} {len(items)}")
 
 
 def state_row(item: Observed, states: States, words: dict[str, str]) -> str:

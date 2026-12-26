@@ -9,8 +9,25 @@ from typing import Any
 from rich.console import Console
 from rich.table import Table
 
-from atelier.domain.pull_request import Assessment, CheckOutcome, Finding, State
-from atelier.rendering.kit import document, empty, named, paragraph, section, table
+from atelier.domain.pull_request import (
+    Assessment,
+    CheckOutcome,
+    Finding,
+    Standing,
+    State,
+)
+from atelier.rendering.kit import (
+    counted,
+    document,
+    empty,
+    folded,
+    guide,
+    named,
+    section,
+    state_mark,
+    state_name,
+    table,
+)
 
 COLUMNS = (
     "PR",
@@ -129,26 +146,57 @@ def blocker_details(assessment: Assessment) -> str:
 
 
 def pull_requests_page(assessments: Sequence[Assessment], when: str) -> str:
-    columns = ("Pull request", "CI", "Review", "Threads", "Blockers")
+    """What a person can do comes first, and a PR that is over is only a name."""
+    by_standing = {
+        standing: [one for one in assessments if one.standing is standing]
+        for standing in Standing
+    }
+    counts = [counted(len(found), name) for name, found in by_standing.items() if found]
+    open_ones = [
+        one
+        for found in by_standing.values()
+        for one in found
+        if one.pull_request.is_open
+    ]
+    over = [
+        (state_name(name), [link(one) for one in found])
+        for name, found in by_standing.items()
+        if found and name in (Standing.MERGED, Standing.CLOSED)
+    ]
+    columns = (
+        f"Open \N{MIDDLE DOT} {len(open_ones)}",
+        "CI",
+        "Review",
+        "Threads",
+        "Blockers",
+        "State",
+    )
     body = (
-        table("at-pulls", columns, map(pull_request_row, assessments))
-        if assessments
+        table("at-rows at-pulls", columns, map(pull_request_row, open_ones))
+        if open_ones
         else empty("No open PR.")
     )
-    return document("Pull requests", [section("Pull requests", paragraph(when), body)])
+    return document(
+        "Pull requests",
+        [section("Pull requests", guide([*counts, escape(when)]), body, folded(over))],
+    )
+
+
+def link(assessment: Assessment) -> str:
+    pr = assessment.pull_request
+    return f'<a href="{escape(pr.ref.url)}"><code>#{pr.ref.number}</code></a> {escape(pr.head_branch)}'
 
 
 def pull_request_row(assessment: Assessment) -> str:
     pr = assessment.pull_request
-    target = f"On {pr.base}" if pr.is_open else pr.state.capitalize()
-    blockers = blocker_details(assessment) or "None"
-    score = f"{pr.review.score}/5" if pr.review else "-"
-    link = f'<a href="{escape(pr.ref.url)}"><code>#{pr.ref.number}</code></a>'
-    cells = (
-        f"{link} {escape(pr.head_branch)}<small>{escape(target)}</small>",
-        named("CI", (pr.ci or "-").capitalize()),
-        named("Review", score),
-        named("Threads", str(pr.open_threads)),
-        named("Blockers:", escape(blockers)),
+    readings = (
+        ("CI", (pr.ci or "-").capitalize()),
+        ("Review", f"{pr.review.score}/5" if pr.review else "-"),
+        ("Threads", str(pr.open_threads)),
     )
-    return "<tr>" + "".join(f"<td>{cell}</td>" for cell in cells) + "</tr>"
+    cells = "".join(f"<td>{named(name, value)}</td>" for name, value in readings)
+    blockers = escape(blocker_details(assessment))
+    return (
+        f'<tr><th scope="row">{link(assessment)}<small>On {escape(pr.base)}</small></th>{cells}'
+        f'<td class="at-wide">{blockers}</td><td class="at-net">{state_mark(assessment.standing)}</td></tr>'
+    )

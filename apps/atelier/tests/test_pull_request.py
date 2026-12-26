@@ -25,10 +25,10 @@ def test_a_pr_with_nothing_against_it_is_ready():
     [
         ({"draft": True}, "draft", "the PR is a draft"),
         ({"checks": ()}, "ci_pending", "no CI checks yet"),
-        ({"checks": (GREEN, RUNNING)}, "ci_pending", "1 CI checks pending"),
+        ({"checks": (GREEN, RUNNING)}, "ci_pending", "1 CI check pending"),
         ({"checks": (RUNNING, FAILED, FAILED)}, "ci_failed", "CI failed: lint"),
         ({"review": None}, "bot_missing", "no Greptile score"),
-        ({"review": BotReview(3, HEAD)}, "bot_below_threshold", "3/5"),
+        ({"review": BotReview(3, HEAD)}, "bot_below_threshold", "Greptile score 3/5"),
         ({"open_threads": 2}, "open_threads", "2 Greptile threads open"),
         ({"mergeable": Mergeable.CONFLICTING}, "conflict", "mergeable CONFLICTING"),
         ({"mergeable": Mergeable.UNKNOWN}, "mergeable_unknown", "mergeable UNKNOWN"),

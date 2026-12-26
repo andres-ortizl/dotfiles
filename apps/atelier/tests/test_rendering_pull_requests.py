@@ -76,5 +76,7 @@ def test_the_page_has_what_blocks_each_pr():
     failed = pull_request(checks=(FAILED,), head_branch="<b>", open_threads=2)
     page = pull_requests_page([assess(failed), assess(MERGED)], "now")
     assert "CI failed: lint; 2 Greptile threads open" in page and "Merged" in page
-    assert "&lt;b&gt;" in page and "<b>" not in page
+    assert "&lt;b&gt;" in page and "</a> <b>" not in page
+    assert "<b>1</b> blocked" in page and page.count('<th scope="row">') == 1
+    assert "Merged \N{MIDDLE DOT} 1:" in page
     assert "No open PR." in pull_requests_page([], "now")

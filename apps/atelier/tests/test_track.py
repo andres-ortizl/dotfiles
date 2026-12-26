@@ -142,7 +142,20 @@ def test_a_page_asks_the_user_what_only_they_can_answer(story):
     story.add(SliceStopped("Keep the old name?", "b", "c"), Actor.CODER, round=1)
     assert page().count("Your decision") == 1 and "Keep the old name?" in page()
     story.add(ANSWER, Actor.USER)
-    assert "Your decision" not in page() and 'class="at-loop"' in page()
+    assert "Your decision" not in page() and "at-loop" in page()
+
+
+def test_a_page_folds_what_is_over_and_starts_with_what_the_user_must_do(story):
+    story.whole_round(slice="S1")
+    story.add(PrOpened("o/r#1"), slice="S1")
+    story.add(PrMerged("o/r#1", "m1"), slice="S1")
+    story.code(slice="S3")
+    story.add(SliceStopped("Use `x`?", "b", "c"), Actor.CODER, slice="S3", round=1)
+    page = loop_page("epic", loop_status(story.loop), "now")
+    assert "<b>1</b> for you" in page and "Use <code>x</code>?" in page
+    order = [page.index(f'"at-id">{name}<') for name in ("S3", "S2")]
+    assert order == sorted(order) and '"at-id">S1<' not in page
+    assert "Merged \N{MIDDLE DOT} 1:</strong> S1 " in page and "#1</p>" in page
 
 
 def test_only_a_merged_pr_lands(story, folder, now):

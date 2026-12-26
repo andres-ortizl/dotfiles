@@ -3,73 +3,114 @@
 from collections.abc import Mapping, Sequence
 from html import escape
 
-from atelier.domain.progress import MAX_ROUNDS
+from atelier.domain.progress import CLOSED, MAX_ROUNDS, State
 from atelier.rendering.kit import (
+    STATE_NAMES,
+    counted,
     document,
     empty,
+    folded,
+    guide,
     named,
     paragraph,
     section,
     state_mark,
+    state_name,
     table,
+    with_code,
 )
-from atelier.rendering.loop_status import summary
 from atelier.usecases.track import LoopStatus, SliceStatus
 
-COLUMNS = ("ID", "Goal / dependency", "State", "Round", "Waiting for")
 DEEPEST = 4
 
 
 def loop_page(name: str, status: LoopStatus, when: str) -> str:
     """The view that fits the moment: the order matters before the approval, and the state after it."""
     if not status.slices:
-        body = empty("The plan has no slices.")
+        body = [guide([escape(when)]), empty("The plan has no slices.")]
     elif status.started:
-        body = table("at-loop", COLUMNS, map(row, status.slices))
+        body = [guide([*notes(status), escape(when)]), *rows(status)]
     else:
-        body = tree(status.slices)
+        body = [
+            guide([counted(len(status.slices), "slice", "slices"), escape(when)]),
+            tree(status.slices),
+        ]
     title = "Loop status" if status.started else "Plan"
-    return document(
-        name,
-        [
-            section(
-                f"{title} \N{MIDDLE DOT} {name}",
-                *(paragraph(text, "Blocked:") for text in status.blockers),
-                paragraph(f"{summary(status)}. {when}."),
-                body,
-            )
-        ],
+    blockers = (paragraph(text, "Blocked:") for text in status.blockers)
+    return document(name, [section(f"{title} \N{MIDDLE DOT} {name}", *blockers, *body)])
+
+
+def notes(status: LoopStatus) -> list[str]:
+    """What waits for the user, then how many slices are in each state."""
+    states = [item.progress.state for item in status.slices]
+    counts = [
+        (sum(bool(item.question) for item in status.slices), "for you", ""),
+        *((states.count(state), STATE_NAMES.get(state, state), "") for state in State),
+        (status.followups, "open follow-up", "open follow-ups"),
+        (status.notices, "open notice", "open notices"),
+    ]
+    return [counted(count, one, many) for count, one, many in counts if count]
+
+
+def rows(status: LoopStatus) -> list[str]:
+    """What waits for the user comes first, and a slice that is over is only a name."""
+    active = [item for item in status.slices if item.progress.state not in CLOSED]
+    active.sort(key=lambda item: not item.question)
+    over: dict[str, list[str]] = {}
+    for item in status.slices:
+        if item.progress.state in CLOSED:
+            names = over.setdefault(state_name(item.progress.state), [])
+            names.append(closed_name(item))
+    columns = (
+        f"Open \N{MIDDLE DOT} {len(active)}",
+        "Round",
+        "Waiting for",
+        "State",
     )
+    body = [folded(over.items())]
+    if active:
+        body.insert(0, table("at-rows at-loop", columns, map(row, active)))
+    return body
+
+
+def closed_name(item: SliceStatus) -> str:
+    refs = (f" #{ref.number}" for ref in item.progress.pull_requests)
+    plan = item.progress.slice
+    return f"{short(plan.id)} {escape(plan.name)}{''.join(refs)}"
 
 
 def row(item: SliceStatus) -> str:
     progress = item.progress
-    wait = escape(item.next) or "Nothing"
+    wait = with_code(item.next)
     if item.question:
+        ask = "Judge: " if progress.state in (State.PASSED, State.PR) else ""
         wait = (
-            f'<strong class="at-action">Your decision</strong> {escape(item.question)}'
+            '<strong class="at-action">Your decision</strong> '
+            f"{ask}{with_code(item.question)}"
         )
-    prs = "".join(
-        f"<small>{escape(str(ref))}</small>" for ref in progress.pull_requests
-    )
     # A decision of the user can give a slice more rounds.
     rounds = f"{progress.round}/{max(progress.round, MAX_ROUNDS)}"
-    cells = (
-        f'<span class="at-id">{short(progress.slice.id)}</span>',
-        goal(item) + prs,
-        state_mark(progress.state),
-        f'<span class="at-round">{named("Round", rounds)}</span>',
-        named("Waiting for:", wait),
-    )
-    return "<tr>" + "".join(f"<td>{cell}</td>" for cell in cells) + "</tr>"
-
-
-def goal(item: SliceStatus) -> str:
-    text = item.progress.slice.text("Goal") or item.progress.slice.name
-    after = " and ".join(map(short, item.after))
+    round_cell = f"<td>{named('Round', rounds)}</td>" if progress.round else "<td></td>"
+    below = [after(item), *(escape(str(ref)) for ref in progress.pull_requests)]
     return (
-        f"{escape(text)}<small>{f'After {after}' if after else 'No dependency'}</small>"
+        f'<tr><th scope="row">{named_slice(item, " \N{MIDDLE DOT} ".join(filter(None, below)))}</th>'
+        f'{round_cell}<td class="at-wide">{wait}</td>'
+        f'<td class="at-net">{state_mark(progress.state)}</td></tr>'
     )
+
+
+def named_slice(item: SliceStatus, below: str) -> str:
+    plan = item.progress.slice
+    small = f"<small>{below}</small>" if below else ""
+    return (
+        f'<div class="at-name"><span class="at-id">{short(plan.id)}</span>'
+        f"<div>{escape(plan.text('Goal') or plan.name)}{small}</div></div>"
+    )
+
+
+def after(item: SliceStatus) -> str:
+    names = " and ".join(map(short, item.after))
+    return f"After {names}" if names else ""
 
 
 def short(slice_id: str) -> str:
@@ -101,11 +142,7 @@ def tree(slices: Sequence[SliceStatus]) -> str:
 
 
 def branch(item: SliceStatus) -> str:
-    progress = item.progress
-    return (
-        f'<div class="at-branch"><span class="at-id">{short(progress.slice.id)}</span>'
-        f"<div>{goal(item)}</div>{state_mark(progress.state)}</div>"
-    )
+    return f'<div class="at-branch">{named_slice(item, after(item) or "No dependency")}</div>'
 
 
 def depth(name: str, parents: Mapping[str, str | None]) -> int:

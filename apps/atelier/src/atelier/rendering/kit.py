@@ -33,6 +33,37 @@ def paragraph(text: str, label: str = "") -> str:
     return f"<p>{strong}{escape(text)}</p>"
 
 
+def with_code(text: str) -> str:
+    """Escaped, with what is between backticks as code."""
+    parts = escape(text).split("`")
+    if not len(parts) % 2:
+        return "`".join(parts)
+    return "".join(
+        f"<code>{part}</code>" if index % 2 else part
+        for index, part in enumerate(parts)
+    )
+
+
+def guide(notes: Iterable[str]) -> str:
+    """What to know before the rows; each note is HTML."""
+    return f'<div class="at-guide">{"".join(f"<span>{note}</span>" for note in notes)}</div>'
+
+
+def counted(count: int, name: str, many: str = "") -> str:
+    return f"<b>{count}</b> {escape(many if many and count != 1 else name)}"
+
+
+def folded(groups: Iterable[tuple[str, list[str]]], heading: str = "") -> str:
+    """One line for each state, because a row for each item only says the same again. The items are HTML."""
+    lines = [
+        f"<p><strong>{escape(state)} \N{MIDDLE DOT} {len(items)}:</strong> {', '.join(items)}</p>"
+        for state, items in groups
+    ]
+    if heading:
+        lines.insert(0, f"<p>{escape(heading)}</p>")
+    return f'<div class="at-steady">\n{"\n".join(lines)}\n</div>' if lines else ""
+
+
 def empty(text: str) -> str:
     return f'<p class="at-empty">{escape(text)}</p>'
 
@@ -50,6 +81,10 @@ def named(label: str, html: str) -> str:
     return f'<span class="at-sr">{escape(label)} </span>{html}'
 
 
+def state_name(state: str) -> str:
+    return STATE_NAMES.get(state, state.capitalize())
+
+
 def state_mark(state: str) -> str:
-    name = STATE_NAMES.get(state, state.capitalize())
+    name = state_name(state)
     return f'<span class="at-state at-{name.lower().replace(" ", "-")}">{name}</span>'

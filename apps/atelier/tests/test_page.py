@@ -378,7 +378,13 @@ def test_changed_and_incomplete_rows_come_first_in_their_order():
     changed, steady = states.groups
     assert [item.name for item in changed] == ["moved", "gap"]
     assert [item.name for item in steady] == ["steady", "still"]
-    assert states.counts == ((Net.UNRANKED, 1), (Net.MISSING, 1), (Net.SAME, 2))
+    assert states.counts == ((Net.UNRANKED, 1), (Net.MISSING, 1))
+    returned = replace(
+        ROUTES,
+        series=("x", "y", "z"),
+        items=(Observed("a", ("Late", "Early", "Late")),),
+    )
+    assert returned.counts == ((Net.SAME, 1),)
 
 
 def test_totals_and_shares():
@@ -589,7 +595,7 @@ def test_the_page_of_states_marks_each_change(render):
         ("1", "worse"),
         ("1", "better"),
         ("1", "missing"),
-        ("1", "same"),
+        ("1", "unchanged"),
     ]
     assert texts(page) == [
         "Changed or incomplete \N{MIDDLE DOT} 3 | Mon | Tue | Net",

@@ -407,7 +407,8 @@ class States(Strict):
 
     @property
     def counts(self) -> tuple[tuple[Net, int], ...]:
-        nets = [self.net(item) for item in self.items]
+        """Of the rows with a change or a gap; `same` is a state that left and came back."""
+        nets = [self.net(item) for item in self.groups[0]]
         return tuple((net, nets.count(net)) for net in Net if net in nets)
 
 
