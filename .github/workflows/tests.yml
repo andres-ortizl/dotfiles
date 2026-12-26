@@ -68,7 +68,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [atelier, slices]
+        app: [atelier]
     defaults:
       run:
         working-directory: apps/${{ matrix.app }}

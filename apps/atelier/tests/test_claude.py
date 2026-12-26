@@ -4,8 +4,8 @@ from pathlib import Path
 import pytest
 
 from atelier.domain.command import CommandRun
-from atelier.harnesses import HOOK_READERS
-from atelier.harnesses.output import LONGEST_OUTPUT, read_output
+from atelier.infrastructure.harnesses import HOOK_READERS
+from atelier.infrastructure.harnesses.output import LONGEST_OUTPUT, read_output
 
 # Payloads of Claude Code 2.1.358, with the paths and the ids changed.
 PAYLOADS = json.loads((Path(__file__).parent / "claude_payloads.json").read_text())

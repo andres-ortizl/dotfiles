@@ -12,7 +12,7 @@ Personal rules per repository, added on top of the generic stack. They are the u
 | Repo profile (personal) | `config/agents/profiles/<repo>/<role>.md` | the user's sessions in that repo only |
 | Kinds of change (generic) | the `coding` skill | a change of that kind, every repo |
 | Kinds of change (personal) | `config/agents/profiles/<repo>/coding/<topic>.md`, indexed in `main.md` | a change of that kind, that repo |
-| Repo delivery (personal) | `config/slices/<folder name>.toml`: `immutable_paths` (files that keep old text) and `[delivery]` with `mode` (`stack` with `max_prs`, or `single` with `reason`) and `bot`, and `[agents]` (`coder = "pi:openai/gpt:high"`) for loops that mix harnesses | the `slices` program; without a file, `stack` with 10 |
+| Repo delivery (personal) | `config/atelier/<folder name>.toml`: `immutable_paths` (files that keep old text) and `[delivery]` with `mode` (`stack` with `max_prs`, or `single` with `reason`) and `bot`, and `[agents]` (`coder = "pi:openai/gpt:high"`) for loops that mix harnesses | the `atelier` program; without a file, `stack` with 10 |
 | Facts | auto-memory (`~/.claude/projects/.../memory/`) | the main agent only; subagents never see it |
 
 The `retro` skill says in which layer a rule goes and how it changes.

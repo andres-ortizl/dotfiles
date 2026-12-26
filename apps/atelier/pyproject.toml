@@ -1,12 +1,17 @@
 [project]
 name = "atelier"
 version = "0.1.0"
-description = "The roles of the agents and one adapter per harness; it knows nothing about loops"
+description = "Runs coding agents of any harness: their roles, and the loops of slices with every fact in one event log"
 requires-python = ">=3.14,<3.15"
-dependencies = []
+dependencies = [
+    "pydantic>=2,<3",
+    "rich>=13,<16",
+    "typer>=0.29,<1",
+]
 
 [project.scripts]
 atelier = "atelier.cli:main"
+atelier-hook = "atelier.hook:main"
 
 [build-system]
 requires = ["uv_build>=0.13.7,<0.14"]

@@ -83,7 +83,7 @@ A subagent reports to its caller as its role says. This part is for the session 
 - Fetch a status before you report it: a PR, CI, a review bot, a ticket, a loop. Never report it from memory.
 - End with the files changed, the validation that ran, and the decisions that you took.
 - Do the work yourself when it is a few steps. Otherwise delegate by role: `explorer` reads and maps, `coder` implements one scoped change, `reviewer` reviews it. Give a reviewer the diff, the goal and the checks, never your own conclusion. Never relay "done" or "green" from an agent without checking it yourself: quote the verdict line and the commit that it names.
-- When the user's words match a skill, use the skill. A loop of several slices starts only when the user asks, with the `slices` skill.
+- When the user's words match a skill, use the skill. A loop of several slices starts only when the user asks, with the `atelier` skill.
 
 ## This machine
 
@@ -96,4 +96,4 @@ Personal setup. It belongs to no project.
 - For Python, `ty check` and `ruff check` find type and lint errors; LSP diagnostics do not.
 - `wx` lists the worktrees of a repository; `wx port|diff|rm <wt>` checks the ports of one, shows its diff or removes it.
 - A session isolated in a worktree refuses compound commands, heredocs and `$VAR` paths. Run one plain command per call, with quoted globs and absolute paths. Put anything longer in a script in the scratch folder that starts with a `cd` to an absolute path. `noclobber` is on: `>|` overwrites.
-- `slices status <PR>... --json` gives the CI, the review bot, the open threads and the blockers of a PR.
+- `atelier status <PR>... --json` gives the CI, the review bot, the open threads and the blockers of a PR.

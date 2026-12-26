@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sanity-check a built tour page: every chunk has lines, every test slice starts at its def, slices land on boundaries."""
+"""Sanity-check a built tour page: every chunk has lines, every test slice starts at its def, atelier land on boundaries."""
 
 import json
 import re

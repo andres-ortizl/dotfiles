@@ -10,7 +10,7 @@ A retro changes the system so that the same problem does not come back. Most ret
 ## 1. Collect
 
 - A session: the corrections of the user, the work that was done twice, the checks that missed a defect, the questions that did not need the user.
-- A loop: the evidence that the `slices` skill names.
+- A loop: the evidence that the `atelier` skill names.
 
 Quote the evidence of each one: a message, a command, a finding. Ignore what has none.
 
@@ -26,7 +26,7 @@ Take the first row that fits:
 
 | The change | Its place |
 |---|---|
-| A program can check or prevent it | code: a linter, a hook, a test, `slices`, `atelier` |
+| A program can check or prevent it | code: a linter, a hook, a test, `atelier` |
 | It is true in one repository only | that repository: its `CLAUDE.md` by PR, or its personal profile |
 | It belongs to one kind of change | a file of the `coding` skill |
 | It belongs to one role that works alone | that role |
@@ -48,4 +48,4 @@ Show the user one table: the evidence | the place | the text before and after | 
 
 - Try a change to a role or to `AGENTS.md` with a real agent on a small task that failed before.
 - Follow the instructions of the repository that holds the text to install and commit it.
-- In a loop, close each notice with its result, as the `slices` skill says.
+- In a loop, close each notice with its result, as the `atelier` skill says.

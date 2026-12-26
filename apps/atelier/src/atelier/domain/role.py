@@ -1,12 +1,6 @@
-"""The role of an agent and the model that it uses in each harness, from their texts."""
-
-import tomllib
-from collections.abc import Mapping
 from dataclasses import dataclass
 
 from atelier.domain.errors import AtelierError
-
-Models = Mapping[str, Mapping[str, str]]
 
 
 @dataclass(frozen=True)
@@ -28,10 +22,3 @@ def parse_role(name: str, text: str) -> Role:
         )
     read_only = fields.get("read_only") == "true"
     return Role(name, fields["description"], instructions.strip(), read_only)
-
-
-def parse_models(text: str) -> Models:
-    try:
-        return tomllib.loads(text)
-    except tomllib.TOMLDecodeError as error:
-        raise AtelierError(f"models.toml is not TOML: {error}") from None

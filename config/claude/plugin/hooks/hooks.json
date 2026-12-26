@@ -14,7 +14,7 @@
       {
         "hooks": [
           {
-            "command": "/Users/andrew/.local/bin/slices-hook claude",
+            "command": "/Users/andrew/.local/bin/atelier-hook claude",
             "timeout": 30,
             "type": "command"
           }
@@ -26,7 +26,7 @@
       {
         "hooks": [
           {
-            "command": "/Users/andrew/.local/bin/slices-hook claude",
+            "command": "/Users/andrew/.local/bin/atelier-hook claude",
             "timeout": 30,
             "type": "command"
           }
@@ -69,7 +69,7 @@
       {
         "hooks": [
           {
-            "command": "/Users/andrew/.local/bin/slices-hook claude",
+            "command": "/Users/andrew/.local/bin/atelier-hook claude",
             "timeout": 30,
             "type": "command"
           }
@@ -101,7 +101,7 @@
       {
         "hooks": [
           {
-            "command": "/Users/andrew/.local/bin/slices-hook claude",
+            "command": "/Users/andrew/.local/bin/atelier-hook claude",
             "timeout": 30,
             "type": "command"
           }

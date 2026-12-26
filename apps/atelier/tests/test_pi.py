@@ -1,7 +1,7 @@
 from typing import Any
 
 from atelier.domain.command import CommandRun
-from atelier.harnesses import HOOK_READERS
+from atelier.infrastructure.harnesses import HOOK_READERS
 
 pi = HOOK_READERS["pi"]
 RESULT: dict[str, Any] = {

@@ -135,7 +135,7 @@ def usage(names: list[str], days: int) -> Counter:
 
 def notices(loop: Path, *flags: str) -> int:
     done = subprocess.run(
-        ["slices", "log", str(loop), "--type", "notice.raised", "--json", *flags],
+        ["atelier", "log", str(loop), "--type", "notice.raised", "--json", *flags],
         capture_output=True,
         text=True,
         check=True,

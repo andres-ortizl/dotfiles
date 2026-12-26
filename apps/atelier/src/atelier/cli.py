@@ -1,24 +1,512 @@
-import argparse
+import json
+import os
+import signal
 import sys
+from collections.abc import Iterable, Sequence
+from dataclasses import MISSING, fields
+from datetime import UTC, datetime
+from enum import StrEnum
 from pathlib import Path
+from typing import Annotated
+
+import typer
+from typer.exceptions import TyperException
 
 from atelier.domain.errors import AtelierError
-from atelier.usecases.install import install
+from atelier.domain.events import BY_HAND, Actor, Draft
+from atelier.domain.pull_request import Assessment, PullRequestRef, parse_reference
+from atelier.domain.redaction import Redactor, known_secrets
+from atelier.domain.report import CoderReport, ReviewerReport
+from atelier.infrastructure.agent_folder import AgentFolder, state_folder
+from atelier.infrastructure.agent_runner import ProgramRunner
+from atelier.infrastructure.event_format import data_class, encode, parse_data
+from atelier.infrastructure.git import GitRepository
+from atelier.infrastructure.github import GitHub
+from atelier.infrastructure.loop_folder import LoopFolder
+from atelier.infrastructure.python_environment import UvEnvironment
+from atelier.infrastructure.report_format import parse_report
+from atelier.infrastructure.repository_rules import load_rules, rules_folder
+from atelier.infrastructure.role_files import install_roles
+from atelier.infrastructure.shell import Bash
+from atelier.rendering.assignment import assignment_text
+from atelier.rendering.events import command_line, entry_line
+from atelier.rendering.loop_status import loop_json, loop_page, print_loop
+from atelier.rendering.pull_requests import assessment_json, print_assessments
+from atelier.usecases.assign import assign
+from atelier.usecases.check_pull_requests import (
+    check_pull_requests,
+    wait_for_pull_requests,
+)
+from atelier.usecases.queries import Entry, search_commands, search_events
+from atelier.usecases.record_events import record_events
+from atelier.usecases.rehearse import rehearse, slices_to_rehearse
+from atelier.usecases.run import Run, run_slices
+from atelier.usecases.run_tests_at_commit import run_tests_at_commit
+from atelier.usecases.submit import open_task, submit_coder, submit_reviewer
+from atelier.usecases.track import land, loop_status
+
+EXIT_NOT_READY = 3
+AGENT_TIMEOUT = 4 * 3600
+STATUS_SCHEMA = 3
+
+app = typer.Typer(
+    add_completion=False,
+    rich_markup_mode=None,
+    pretty_exceptions_enable=False,
+    help="Runs coding agents of any harness: their roles, loops of slices, and what their pull requests wait for.",
+)
+
+
+LoopArgument = Annotated[Path, typer.Argument(help="The loop folder")]
+
+
+def own_redactor() -> Redactor:
+    return Redactor(known_secrets(os.environ))
+
+
+def open_loop(path: Path) -> LoopFolder:
+    return LoopFolder(path, own_redactor())
+
+
+def event_types_help() -> str:
+    """The types and fields that `record` takes; brackets mark what may be left out."""
+    lines = []
+    for name, shape in BY_HAND.items():
+        words = [
+            field.name if field.default is MISSING else f"[{field.name}]"
+            for field in fields(shape)
+        ]
+        lines.append(f"{name}: {' '.join(words)}")
+    return "\n\n".join(lines)
+
+
+def parse_fields(items: Iterable[str]) -> dict[str, str]:
+    found = {}
+    for item in items:
+        name, separator, value = item.partition("=")
+        if not separator:
+            raise AtelierError(f"'{item}' is not field=value")
+        if name in found:
+            raise AtelierError(f"{name} is given twice")
+        found[name] = value
+    return found
+
+
+@app.command("install", epilog="Example: atelier install ~/code/dotfiles/config/agents")
+def install_command(
+    agents: Annotated[
+        Path, typer.Argument(help="The folder with roles/ and models.toml")
+    ],
+) -> None:
+    """Write the roles where each harness that is here looks for them."""
+    for path in install_roles(agents.resolve(), Path.home()):
+        print(path)
+
+
+@app.command(
+    help=f"Add one event to the loop and print it.\n\nThe types and their fields:\n\n{event_types_help()}",
+    epilog="Example: atelier record <loop> decision.made --slice S3 chosen=routes over=types why=simpler revert='git revert'",
+)
+def record(
+    loop: LoopArgument,
+    event_type: Annotated[str, typer.Argument(metavar="TYPE", help="An event type")],
+    items: Annotated[
+        list[str], typer.Argument(metavar="FIELD=VALUE...", help="The event's data")
+    ],
+    slice_name: Annotated[
+        str | None,
+        typer.Option(
+            "--slice",
+            help="A slice id, its number (S3), or `plan` for the whole loop; not for item.closed",
+        ),
+    ] = None,
+    by: Annotated[Actor, typer.Option("--by", help="Who states the fact")] = Actor.MAIN,
+) -> None:
+    if data_class(event_type).type not in BY_HAND:
+        raise AtelierError(f"{event_type} is never recorded by hand")
+    data = parse_data(event_type, parse_fields(items))
+    if event_type == "item.closed" and slice_name:
+        raise AtelierError(
+            "item.closed takes the slice of what it closes; drop --slice"
+        )
+    if event_type != "item.closed" and not slice_name:
+        raise AtelierError("--slice is required; use `plan` for the whole loop")
+    draft = Draft(data, by, None if slice_name == "plan" else slice_name)
+    (event,) = record_events([draft], open_loop(loop), clock)
+    print(entry_line(Entry(event, None)))
+
+
+@app.command(
+    epilog="Example: atelier log <loop> --type decision.made --slice S3",
+)
+def log(
+    loop: LoopArgument,
+    event_type: Annotated[
+        str | None, typer.Option("--type", help="Only this event type")
+    ] = None,
+    slice_name: Annotated[
+        str | None, typer.Option("--slice", help="Only this slice (id or number)")
+    ] = None,
+    event_id: Annotated[
+        str | None, typer.Option("--id", help="Only this event, such as L12")
+    ] = None,
+    since: Annotated[
+        datetime | None,
+        typer.Option("--since", formats=["%Y-%m-%d"], help="Only from this day on"),
+    ] = None,
+    only_open: Annotated[
+        bool, typer.Option("--open", help="Only notices and follow-ups nobody closed")
+    ] = False,
+    as_json: Annotated[
+        bool, typer.Option("--json", help="Print the events as JSON, one per line")
+    ] = False,
+) -> None:
+    """Print the events of a loop, oldest first, without the commands: `atelier commands` has them."""
+    if event_type:
+        data_class(event_type)
+    folder = open_loop(loop)
+    entries = search_events(
+        folder.load(),
+        event_id=event_id,
+        event_type=event_type,
+        slice_name=slice_name,
+        since=since.date() if since else None,
+        only_open=only_open,
+    )
+    for entry in entries:
+        print(encode(entry.event, folder.source) if as_json else entry_line(entry))
+
+
+@app.command(epilog="Example: atelier commands <loop> --slice S3 --failed")
+def commands(
+    loop: LoopArgument,
+    slice_name: Annotated[
+        str | None, typer.Option("--slice", help="Only this slice (id or number)")
+    ] = None,
+    by: Annotated[
+        Actor | None, typer.Option("--by", help="Only the agents with this role")
+    ] = None,
+    text: Annotated[
+        str | None, typer.Option("--text", help="Only commands that contain this text")
+    ] = None,
+    failed: Annotated[
+        bool, typer.Option("--failed", help="Only an exit code that is not 0, or none")
+    ] = False,
+    as_json: Annotated[
+        bool, typer.Option("--json", help="Print the events as JSON, one per line")
+    ] = False,
+) -> None:
+    """Print the shell commands that the agents ran, oldest first.
+
+    The output of C12 is in <loop>/outputs/C12.txt. --failed also gives a `grep` that found nothing,
+    because its exit code is 1.
+    """
+    folder = open_loop(loop)
+    found = search_commands(
+        folder.load(), slice_name=slice_name, by=by, text=text, only_failed=failed
+    )
+    for event in found:
+        print(encode(event, folder.source) if as_json else command_line(event))
+
+
+SliceArgument = Annotated[
+    str, typer.Argument(metavar="SLICE", help="A slice id or its number, such as S3")
+]
+
+
+def clock() -> datetime:
+    return datetime.now(UTC)
+
+
+@app.command("rehearse", epilog="Example: atelier rehearse <loop>")
+def rehearse_command(
+    loop: LoopArgument,
+    names: Annotated[
+        list[str] | None,
+        typer.Argument(metavar="[SLICE]...", help="Only these; without any, every one"),
+    ] = None,
+) -> None:
+    """Run the checks of the plan before the work, to find now the ones that cannot run.
+
+    Run it in a checkout of the base. A check may fail here; it may not fail to start. The outputs
+    are in <loop>/evidence/rehearsal/. The checks marked (paid) and `pending user` do not run.
+    """
+    folder = open_loop(loop)
+    rules = load_rules(rules_folder(), folder.repository)
+    refused = []
+    for slice_id in slices_to_rehearse(folder.load().plan, names or []):
+        try:
+            rehearsal = rehearse(
+                slice_id,
+                GitRepository().top(Path.cwd()),
+                loops=folder,
+                shell=Bash(own_redactor()),
+                clock=clock,
+                immutable=rules.immutable_paths,
+            )
+            print(entry_line(Entry(rehearsal.event, None)), flush=True)
+            if rehearsal.passes_already:
+                print(
+                    f"  warning: every check of {slice_id} that ran already passes before the work,"
+                    " so none of them proves it. Add one that fails today, unless a paid one"
+                    " does or the slice keeps behaviour.",
+                    flush=True,
+                )
+        except AtelierError as error:
+            refused.append(str(error))
+    if refused:
+        raise AtelierError("\n".join(refused))
+
+
+class Role(StrEnum):
+    CODER = Actor.CODER
+    REVIEWER = Actor.REVIEWER
+
+
+@app.command("assignment", epilog="Example: atelier assignment <loop> S3 --role coder")
+def assignment_command(
+    loop: LoopArgument,
+    slice_name: SliceArgument,
+    role: Annotated[Role, typer.Option("--role", help="Who asks")],
+    base: Annotated[
+        str | None,
+        typer.Option(
+            "--base", help="The commit to start from; HEAD when it is left out"
+        ),
+    ] = None,
+    here: Annotated[
+        bool,
+        typer.Option("--here", help="Work in the main checkout, not in a new worktree"),
+    ] = False,
+) -> None:
+    """Prepare the next round of a slice and print the work; the agent that does it runs this.
+
+    In a linked worktree it uses that one, on a new branch when --base is not its HEAD. In the main
+    checkout it makes a worktree. Later rounds go on in the same place. Asking again for a round
+    without a report prints it again.
+    """
+    work = assign(
+        slice_name,
+        Actor(role),
+        Path.cwd(),
+        loops=open_loop(loop),
+        repository=GitRepository(),
+        clock=clock,
+        base=base,
+        here=here,
+    )
+    print(assignment_text(work))
+
+
+@app.command("submit", epilog="Example: atelier submit <loop> S3 report.json")
+def submit_command(
+    loop: LoopArgument,
+    slice_name: SliceArgument,
+    report: Annotated[Path, typer.Argument(help="The report, as JSON")],
+) -> None:
+    """Hand in the report of the open assignment of a slice.
+
+    For a coder it runs the checks on the commit first, and refuses the report when one fails. Their
+    outputs are in <loop>/evidence/checks/. Checks that passed on the same commit do not run again.
+    """
+    folder = open_loop(loop)
+    task = open_task(folder.load(), slice_name)
+    text = folder.read(report)
+    places = {"loops": folder, "repository": GitRepository(), "clock": clock}
+    if task.role is Actor.CODER:
+        coded = parse_report(CoderReport, text)
+        events = submit_coder(task, coded, shell=Bash(own_redactor()), **places)
+    else:
+        events = submit_reviewer(task, parse_report(ReviewerReport, text), **places)
+    print(entry_line(Entry(events[0], None)))
+
+
+@app.command("run", epilog="Example: atelier run <loop> S3 S4")
+def run_command(
+    loop: LoopArgument,
+    names: Annotated[
+        list[str] | None,
+        typer.Argument(
+            metavar="[SLICE]...", help="Only these; else all that can go on"
+        ),
+    ] = None,
+    base: Annotated[
+        str | None,
+        typer.Option("--base", help="The commit that a slice without work starts from"),
+    ] = None,
+) -> None:
+    """Start the agents of some slices, coder and reviewer in turn, until each one passes or waits for the user.
+
+    The plan says which harness and model each role has: `**Agents:** coder = pi:openai/gpt:high,
+    reviewer = claude:opus`. Without that line, [agents] of ~/.config/atelier/<repo>.toml does, and
+    then claude. What each agent printed is in <loop>/scratch/<slice>/. Several slices at once get a
+    worktree each. A slice whose agent died goes on when you name it.
+    """
+    folder = open_loop(loop)
+    problems = run_slices(
+        names or [],
+        Run(
+            Path.cwd(),
+            folder,
+            GitRepository(),
+            ProgramRunner(
+                Bash(own_redactor(), AGENT_TIMEOUT), os.environ.get("SHELL", "bash")
+            ),
+            clock,
+            lambda line: print(line, flush=True),
+            load_rules(rules_folder(), folder.repository).agents,
+            base,
+        ),
+    )
+    if problems:
+        raise AtelierError("\n".join(problems))
+
+
+@app.command(
+    epilog="Example: atelier status <loop>, or atelier status owner/repo#12 owner/repo#13 --check --wait"
+)
+def status(
+    targets: Annotated[
+        list[str],
+        typer.Argument(help="A loop folder, or PRs as URLs or owner/repo#N"),
+    ],
+    as_json: Annotated[
+        bool, typer.Option("--json", help="Print JSON instead of the table")
+    ] = False,
+    check: Annotated[
+        bool,
+        typer.Option(
+            "--check", help="Exit 3 when an open PR is not ready or the loop is blocked"
+        ),
+    ] = False,
+    wait: Annotated[
+        bool,
+        typer.Option(
+            "--wait",
+            help="Poll until no PR has ci_pending, bot_missing or mergeable_unknown",
+        ),
+    ] = False,
+    timeout: Annotated[
+        int, typer.Option("--timeout", help="Seconds --wait polls before it exits 1")
+    ] = 1800,
+    interval: Annotated[
+        int, typer.Option("--interval", help="Seconds between --wait polls")
+    ] = 60,
+    page: Annotated[
+        Path | None,
+        typer.Option("--html", help="Also write the state of the loop as a page"),
+    ] = None,
+) -> None:
+    """Where each slice of a loop is and what it waits for; or, for PRs, everything that blocks each one.
+
+    A merged or closed PR has ready false and no blockers. A stale bot score is a note, not a blocker.
+    base_moved means commits on the base since the PR's merge base touch a file the PR changes.
+    """
+    host = GitHub()
+
+    def check_all(refs: Sequence[PullRequestRef]) -> Sequence[Assessment]:
+        if wait:
+            return wait_for_pull_requests(
+                refs, host, timeout=timeout, interval=interval
+            )
+        return check_pull_requests(refs, host)
+
+    loops = [target for target in targets if (Path(target) / "plan.md").is_file()]
+    if loops and len(targets) > 1:
+        raise AtelierError("give one loop folder, or only PRs")
+    if page and not loops:
+        raise AtelierError("--html is for a loop folder")
+    if not loops:
+        assessments = check_all([parse_reference(target) for target in targets])
+        if as_json:
+            prs = [assessment_json(assessment) for assessment in assessments]
+            print(json.dumps({"schema": STATUS_SCHEMA, "prs": prs}, indent=2))
+        else:
+            print_assessments(assessments)
+        blocked = False
+    else:
+        folder = open_loop(Path(loops[0]))
+        delivery = load_rules(rules_folder(), folder.repository).delivery
+        found = loop_status(folder.load(), check_all)
+        assessments, blocked = found.pull_requests, bool(found.blockers)
+        if page:
+            when = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M")
+            page.write_text(loop_page(folder.name, found, delivery, when), "utf-8")
+        if as_json:
+            data = {"schema": STATUS_SCHEMA, **loop_json(found, delivery)}
+            print(json.dumps(data, indent=2))
+        else:
+            print_loop(folder.name, found, delivery)
+    unready = any(a.pull_request.is_open and not a.ready for a in assessments)
+    if check and (blocked or unready):
+        raise typer.Exit(EXIT_NOT_READY)
+
+
+@app.command("land", epilog="Example: atelier land <loop>")
+def land_command(
+    loop: LoopArgument,
+    names: Annotated[
+        list[str] | None,
+        typer.Argument(metavar="[SLICE]...", help="Only these; else all with a PR"),
+    ] = None,
+) -> None:
+    """Close the slices whose PRs merged, and remove their scratch files.
+
+    It asks GitHub first. It does not remove worktrees: `wx rm <branch>` does.
+    """
+    events, waiting = land(names or [], open_loop(loop), GitHub(), clock)
+    for event in events:
+        print(entry_line(Entry(event, None)))
+    for line in waiting:
+        print(f"waits: {line}")
+    AgentFolder(state_folder(), Redactor()).forget_old()
+
+
+@app.command(
+    "run-at-sha",
+    epilog="Example: atelier run-at-sha ~/code/repo/.claude/worktrees/my-slice 274e756313 -- cli/tests/test_x.py -q",
+)
+def run_at_sha(
+    worktree: Annotated[Path, typer.Argument(help="The worktree whose test files run")],
+    sha: Annotated[str, typer.Argument(help="Commit whose source the tests import")],
+    pytest_args: Annotated[
+        list[str] | None, typer.Argument(help="Arguments for pytest, after --")
+    ] = None,
+) -> None:
+    """Run the worktree's own tests against another commit's source, so a new test fails at the parent commit.
+
+    Adds a detached worktree at SHA and maps each editable install of the worktree's .venv to the same
+    path there. It runs the venv's pytest with those paths first and without the venv's own .pth files,
+    then removes the detached worktree. Exits with pytest's code.
+    """
+    code = run_tests_at_commit(
+        worktree.expanduser().resolve(),
+        sha,
+        pytest_args or [],
+        repository=GitRepository(),
+        python=UvEnvironment(),
+        report=lambda line: print(f"run-at-sha: {line}", flush=True),
+    )
+    raise typer.Exit(code)
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(
-        prog="atelier",
-        description="The roles of the agents, the same in every harness.",
-    )
-    commands = parser.add_subparsers(dest="command", required=True)
-    help = "write the roles where each harness that is here looks for them"
-    installer = commands.add_parser("install", help=help, description=help)
-    installer.add_argument(
-        "agents", type=Path, help="the folder with roles/ and models.toml"
-    )
+    """Every failure is one line on stderr, because an agent reads it."""
+    # An exception and not a sudden end, so that the checks that run now stop too.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     try:
-        for path in install(parser.parse_args().agents.resolve(), Path.home()):
-            print(path)
-    except (AtelierError, OSError) as error:
+        code = app(
+            sys.argv[1:] or ["--help"], prog_name="atelier", standalone_mode=False
+        )
+    except TyperException as error:
+        message = " ".join(error.format_message().split()).rstrip(".")
+        context = getattr(error, "ctx", None)
+        command = context.command_path if context else "atelier"
+        sys.exit(f"atelier: {message}; see `{command} --help`")
+    except typer.Abort:
+        sys.exit("atelier: aborted")
+    except AtelierError as error:
         sys.exit(f"atelier: {error}")
+    except Exception as error:  # noqa: BLE001
+        sys.exit(f"atelier: unexpected {type(error).__name__}: {error}; report this")
+    sys.exit(code or 0)
