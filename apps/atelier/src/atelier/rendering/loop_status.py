@@ -80,7 +80,7 @@ def print_loop(name: str, status: LoopStatus, delivery: Delivery) -> None:
         Console().print(loop_table(status))
     else:
         print("\n".join(markdown_table(COLUMNS, map(cells, status.slices))))
-    print(f"\n{name}: {summary(status)}\ndelivery: {delivery}")
+    print(f"\n{name}: {summary(status)}\ndelivery: {delivery_line(status, delivery)}")
     for blocker in status.blockers:
         print(f"blocked: {blocker}")
 
@@ -113,6 +113,12 @@ def summary(status: LoopStatus) -> str:
     return f"{counts}; {status.followups} follow-ups and {status.notices} notices open"
 
 
+def delivery_line(status: LoopStatus, delivery: Delivery) -> str:
+    if any(item.progress.slice.ends_in_pr for item in status.slices):
+        return str(delivery)
+    return "no PR, each slice ends as the plan says"
+
+
 def loop_page(name: str, status: LoopStatus, delivery: Delivery, when: str) -> str:
     """One file without anything from outside, to open or to send."""
     template = files("atelier.rendering").joinpath("status.html").read_text("utf-8")
@@ -134,7 +140,7 @@ def loop_page(name: str, status: LoopStatus, delivery: Delivery, when: str) -> s
         name=escape(name),
         when=escape(when),
         summary=escape(summary(status)),
-        delivery=escape(str(delivery)),
+        delivery=escape(delivery_line(status, delivery)),
         blockers="".join(f"<li>{escape(text)}</li>" for text in status.blockers),
         slices=html_table(COLUMNS, slices),
         prs=html_table(("PR", "CI", "Ready", "Blockers"), prs) if prs else "",

@@ -95,5 +95,6 @@ Personal setup. It belongs to no project.
 - By hand, `xh -I` replaces `curl`; never use `xh --session`. Keep `curl` in anything written down for others.
 - For Python, `ty check` and `ruff check` find type and lint errors; LSP diagnostics do not.
 - `wx` lists the worktrees of a repository; `wx port|diff|rm <wt>` checks the ports of one, shows its diff or removes it.
-- A session isolated in a worktree refuses compound commands, heredocs and `$VAR` paths. Run one plain command per call, with quoted globs and absolute paths. Put anything longer in a script in the scratch folder that starts with a `cd` to an absolute path. `noclobber` is on: `>|` overwrites.
+- A session isolated in a worktree refuses compound commands, heredocs and `$VAR` paths. Run one plain command per call, with quoted globs and absolute paths. Put anything longer in a script in the scratch folder that starts with a `cd` to an absolute path.
+- The shell has `noclobber`: `cat > file` fails when the file exists, and the rest of the command goes on. Write `cat >| file` to overwrite.
 - `atelier status <PR>... --json` gives the CI, the review bot, the open threads and the blockers of a PR.

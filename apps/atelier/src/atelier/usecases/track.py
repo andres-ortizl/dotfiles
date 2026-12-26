@@ -13,7 +13,7 @@ from atelier.domain.events import (
     ReviewFinished,
 )
 from atelier.domain.loop import Loop
-from atelier.domain.progress import CLOSED, Progress, State
+from atelier.domain.progress import CLOSED, WORK_PASSED, Progress, State
 from atelier.domain.pull_request import (
     Assessment,
     PullRequestRef,
@@ -116,7 +116,7 @@ def next_step(loop: Loop, progress: Progress, found: Sequence[Assessment]) -> st
             ids = ", ".join(check.id for check in questions)
             return f"the user judges {ids}; record the answer as a decision.made"
         case State.PASSED if progress.slice.ends_in_pr:
-            return "open its PR and record pr.opened"
+            return before_the_pr(loop)
         case State.PASSED:
             return "record slice.finished"
         case State.PR:
@@ -126,6 +126,21 @@ def next_step(loop: Loop, progress: Progress, found: Sequence[Assessment]) -> st
     except AtelierError as error:
         return str(error)
     return "give it to a coder"
+
+
+def before_the_pr(loop: Loop) -> str:
+    """The slices with a PR stay local until all of them passed."""
+    others = (loop.progress(name) for name in loop.plan.slices)
+    waiting = [
+        other.slice.id
+        for other in others
+        if other.slice.ends_in_pr
+        and other.state not in WORK_PASSED
+        and not other.pull_requests
+    ]
+    if waiting:
+        return f"its PR waits for {', '.join(waiting)}"
+    return "open its PR as `delivery` says and record pr.opened"
 
 
 def after_the_pr(found: Sequence[Assessment]) -> str:

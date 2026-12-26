@@ -93,7 +93,10 @@ def steps(work: Work) -> Iterable[str]:
     else:
         yield "Do the goal, and only that. For each new behaviour, write the test first and keep how it failed."
     yield "Run only the tests of what you change; `submit` runs the checks."
-    yield "Commit the files by name. The worktree must be clean, and `head` is that commit."
+    yield (
+        "Commit the files by name, with a command of its own, after you saw those tests pass."
+        " The worktree must be clean, and `head` is that commit."
+    )
 
 
 def place(work: Work) -> Iterable[str]:

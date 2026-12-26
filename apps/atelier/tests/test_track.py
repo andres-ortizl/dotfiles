@@ -26,6 +26,19 @@ from atelier.rendering.loop_status import loop_json, loop_page, print_loop
 from atelier.usecases.check_pull_requests import check_pull_requests
 from atelier.usecases.track import LoopStatus, land, loop_status
 
+TWO_PRS = parse_plan("""\
+### S1-first: One
+- **Goal:** One
+- **Ends in:** a PR against main
+- **Acceptance:**
+  - AC1: `true` -> pass
+### S2-second: Two
+- **Goal:** Two
+- **Ends in:** a PR against main
+- **Acceptance:**
+  - AC1: `true` -> pass
+""")
+
 
 def status(story: Story, *prs) -> LoopStatus:
     return loop_status(
@@ -65,7 +78,7 @@ def test_each_slice_says_what_it_waits_for(story):
 def test_a_slice_with_a_pr_waits_for_what_blocks_it(story):
     story.whole_round()
     story.whole_round(slice="S2")
-    assert steps(story)[1] == "open its PR and record pr.opened"
+    assert steps(story)[1] == "open its PR as `delivery` says and record pr.opened"
     story.add(PrOpened("o/r#1"), slice="S2")
     assert steps(story, pull_request(1))[1] == "ready to merge"
     assert (
@@ -73,6 +86,31 @@ def test_a_slice_with_a_pr_waits_for_what_blocks_it(story):
     )
     merged = pull_request(1, state=State.MERGED, merge_commit="m")
     assert steps(story, merged)[1] == "merged: run `atelier land`"
+
+
+def test_no_pr_opens_before_every_slice_with_one_has_passed(story):
+    story.loop = Loop(TWO_PRS, story.loop.events[:1])
+    for slice in ("S1", "S2"):
+        fingerprint = story.loop.plan.slice(slice).fingerprint
+        story.add(RehearsalFinished(fingerprint, {}), slice=slice)
+    story.whole_round()
+    assert steps(story)[0] == "its PR waits for S2-second"
+    story.whole_round(slice="S2")
+    assert steps(story) == ["open its PR as `delivery` says and record pr.opened"] * 2
+    story.add(PrOpened("o/r#1"))
+    story.whole_round("fix", round=2)
+    assert steps(story, pull_request(1))[1].startswith("open its PR")
+
+
+def test_a_loop_without_prs_does_not_promise_them(story, capsys):
+    story.loop = Loop(TWO_PRS, story.loop.events[:1])
+    print_loop("epic", status(story), Delivery())
+    assert "delivery: one PR per slice" in capsys.readouterr().out
+    plan = parse_plan("### S1-first: One\n- **Ends in:** a branch\n")
+    print_loop("epic", loop_status(Loop(plan), lambda refs: []), Delivery())
+    assert (
+        "delivery: no PR, each slice ends as the plan says" in capsys.readouterr().out
+    )
 
 
 def test_a_question_for_the_user_waits_until_they_answer():

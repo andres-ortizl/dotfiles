@@ -75,7 +75,7 @@ The program works out the round, picks the worktree, prints the work, runs the c
 - `--base <commit>` starts from another commit: the head of the slice that it depends on, or the new base after a rebase.
 - After `fix`, start the coder again, then the reviewer. After three rounds without a pass, the slice waits for the user.
 - For a small slice you can be the coder: run the two commands yourself. The reviewer is always another agent.
-- Prepare the worktree of a slice as its repository says before the coder starts, and say so in `Constraints`. The tools of a server that a subagent inherits point at the checkout of your session, not at its worktree.
+- A worktree that needs preparation, as its repository says: prepare it before the coder starts, and say so in `Constraints`. In a wave the workflow makes the worktrees, so write the commands in `Constraints` and the coder runs them first. The tools of a server that a subagent inherits point at the checkout of your session, not at its worktree.
 - To commit to a lower branch while a coder works in the same worktree, build the commit with a temporary `GIT_INDEX_FILE` and `git commit-tree`.
 
 ### Other harnesses
@@ -110,10 +110,10 @@ When the user asks how it goes, run `atelier status <loop>` and paste its table.
 
 ## Ship
 
-Push nothing until every slice of the delivery passed its review. That pass is the review before the PR when the PR holds only the commits of the slice. `atelier status` says how the repository delivers; the rules are in `~/.config/atelier/<repo>.toml`:
+Every slice stays local until all those that end in a PR passed their review. Push nothing before. That pass is the review before the PR when the PR holds only the commits of the slice. `atelier status` says how the repository delivers; the rules are in `~/.config/atelier/<repo>.toml`:
 
-- `stack`: one PR per slice, pushed together and in order. Rebase the commits of each slice onto the one below. When a conflict changes logic, that slice gets another review.
-- `single`: one PR with every slice. Join the branches in order, without squashing. A reviewer reads the whole diff before the PR.
+- `stack`: the usual one. One PR per slice, opened in order, so that the user reviews and merges them one by one. Slices that depend on each other, or that touch the same files, form a stack of GitHub: `coding/pull-requests.md` has the commands. Rebase the commits of each one onto the one below. An independent slice gets its PR against the base. When a conflict changes logic, that slice gets another review.
+- `single`: for a repository with little CI. One PR with every slice, so CI runs once. You join the branches in order, without squashing. A reviewer reads the whole diff before the PR.
 
 1. Run the whole test suites of the packages that changed, once.
 2. Open each PR against the base that the repository names, with its `pr` skill when it has one. Record it: `atelier record <loop> pr.opened --slice <id> pr=<url>`. In `single`, record the same PR for every slice.
