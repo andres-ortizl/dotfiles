@@ -35,6 +35,18 @@ Claude Code, Pi and OpenCode share one set of rules, [`AGENTS.md`](AGENTS.md).
 | Pull requests | `atelier pr owner/repo#12` says what blocks a PR: CI, reviews and open threads. |
 | Pages | `atelier render` draws a decision, a comparison or a trend from plain data. |
 
+Agents show their work with these components. An agent writes only the data, as events of
+[AG-UI](https://docs.ag-ui.com/introduction), and atelier chooses the form. `atelier render --examples` prints data to copy.
+
+<p>
+<picture><source media="(prefers-color-scheme: dark)" srcset="data/readme/decision-dark.png"><img src="data/readme/decision-light.png" width="238" alt="A decision with two options and the recommended one marked"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="data/readme/comparison-dark.png"><img src="data/readme/comparison-light.png" width="238" alt="Bars of three search times, before and after"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="data/readme/trend-dark.png"><img src="data/readme/trend-light.png" width="238" alt="A line of the size of an index over five weeks"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="data/readme/history-dark.png"><img src="data/readme/history-light.png" width="238" alt="Three moments of a job with the verdict of each review"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="data/readme/closing-dark.png"><img src="data/readme/closing-light.png" width="238" alt="A closing note: changed, checked and not checked"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="data/readme/plan-dark.png"><img src="data/readme/plan-light.png" width="238" alt="The tree of a plan with two slices"></picture>
+</p>
+
 `atelier --help` explains the order of the commands.
 
 ## <picture><source media="(prefers-color-scheme: dark)" srcset="data/readme/mark-dark.svg"><img src="data/readme/mark-light.svg" width="22" alt=""></picture>The desktops
