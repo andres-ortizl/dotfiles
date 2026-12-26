@@ -1,9 +1,9 @@
 from typing import Any
 
-from atelier.harness import CommandRun
-from atelier.harnesses import HARNESSES
+from atelier.domain.command import CommandRun
+from atelier.harnesses import HOOK_READERS
 
-pi = HARNESSES["pi"]
+pi = HOOK_READERS["pi"]
 RESULT: dict[str, Any] = {
     "session": "s1",
     "cwd": "/repo",

@@ -25,11 +25,11 @@ ALLOWED = {
         "contextlib",
         "pathlib",
         "typing",
-        "atelier.harness",
+        "atelier.domain",
         "slices.domain",
     },
     "usecases": {
-        "atelier.harness",
+        "atelier.domain",
         "collections.abc",
         "concurrent.futures",
         "dataclasses",

@@ -7,7 +7,7 @@ from dataclasses import asdict, replace
 from pathlib import Path
 from urllib.parse import quote
 
-from atelier.harness import CommandRun
+from atelier.domain.command import CommandRun
 
 from slices.domain.assignment import Assignment, assignment_line, find_assignment
 from slices.domain.errors import SlicesError

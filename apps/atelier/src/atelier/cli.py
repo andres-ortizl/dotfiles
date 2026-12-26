@@ -2,8 +2,8 @@ import argparse
 import sys
 from pathlib import Path
 
-from atelier.install import install
-from atelier.roles import AtelierError
+from atelier.domain.errors import AtelierError
+from atelier.usecases.install import install
 
 
 def main() -> None:

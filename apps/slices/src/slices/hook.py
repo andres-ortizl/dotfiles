@@ -8,9 +8,10 @@ import os
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
-from atelier.harness import Harness, Payload
-from atelier.harnesses import HARNESSES
+from atelier.harnesses import HOOK_READERS
+from atelier.ports import HookReader
 
 from slices.domain.redaction import Redactor, known_secrets
 from slices.infrastructure.agent_folder import AgentFolder, state_folder
@@ -18,7 +19,7 @@ from slices.ports import LoopStore
 from slices.usecases.record_commands import record_background_commands, record_command
 
 
-def handle(harness: Harness, payload: Payload, state: Path, redactor: Redactor) -> None:
+def handle(reader: HookReader, payload: Any, state: Path, redactor: Redactor) -> None:
     def open_loop(path: str) -> LoopStore:
         from slices.infrastructure.loop_folder import LoopFolder
 
@@ -28,12 +29,12 @@ def handle(harness: Harness, payload: Payload, state: Path, redactor: Redactor) 
         return datetime.now(UTC)
 
     agents = AgentFolder(state, redactor)
-    if run := harness.read_command(payload):
+    if run := reader.read_command(payload):
         record_command(run, agents, open_loop, clock)
-    elif agent := harness.stopped_agent(payload):
+    elif agent := reader.stopped_agent(payload):
         record_background_commands(
             agent,
-            lambda running: harness.finish(payload, running),
+            lambda running: reader.finish(payload, running),
             agents,
             open_loop,
             clock,
@@ -45,6 +46,8 @@ def main() -> None:
     try:
         (name,) = sys.argv[1:]
         redactor = Redactor(known_secrets(os.environ))
-        handle(HARNESSES[name], json.load(sys.stdin.buffer), state_folder(), redactor)
+        handle(
+            HOOK_READERS[name], json.load(sys.stdin.buffer), state_folder(), redactor
+        )
     except Exception as error:  # noqa: BLE001
         sys.exit(f"slices-hook: {type(error).__name__}: {error}")

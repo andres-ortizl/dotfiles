@@ -2,33 +2,38 @@
 
 from pathlib import Path
 
-from atelier.programs import PROGRAMS
-from atelier.roles import AtelierError, read_models, read_roles
+from atelier.domain.errors import AtelierError
+from atelier.domain.role import parse_models, parse_role
+from atelier.harnesses import HARNESSES
 
 MARK = "<!-- Written by `atelier install` from {source}. Change that file, not this one. -->"
 
 
 def install(agents: Path, home: Path) -> list[Path]:
     """Every role in every harness that is here. A file that somebody else wrote stops it all."""
-    models = read_models(agents / "models.toml")
-    if unknown := models.keys() - PROGRAMS.keys():
+    models = parse_models((agents / "models.toml").read_text(encoding="utf-8"))
+    roles = [
+        parse_role(path.stem, path.read_text(encoding="utf-8"))
+        for path in sorted((agents / "roles").glob("*.md"))
+    ]
+    if unknown := models.keys() - HARNESSES.keys():
         raise AtelierError(
             f"models.toml names {', '.join(unknown)}, which we do not know"
         )
     files = {}
-    for name, program in PROGRAMS.items():
-        if not (home / program.home).is_dir():
+    for name, harness in HARNESSES.items():
+        if not (home / harness.home).is_dir():
             continue
-        folder = home / program.roles
+        folder = home / harness.roles
         if folder.is_symlink():
             raise AtelierError(
                 f"{folder} is a link; remove it, so the roles stay out of its target"
             )
-        for role in read_roles(agents / "roles"):
+        for role in roles:
             path = folder / f"{role.name}.md"
             mark = MARK.format(source=agents / "roles" / path.name)
             check_owner(path, agents)
-            text = program.role_file(role, models.get(name, {}).get(role.name))
+            text = harness.role_file(role, models.get(name, {}).get(role.name))
             files[path] = f"{text}\n{mark}\n"
     for path, text in files.items():
         path.parent.mkdir(parents=True, exist_ok=True)

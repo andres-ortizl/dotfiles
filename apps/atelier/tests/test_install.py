@@ -2,9 +2,9 @@ from pathlib import Path
 
 import pytest
 
-from atelier.install import install
-from atelier.programs import PROGRAMS
-from atelier.roles import AtelierError
+from atelier.domain.errors import AtelierError
+from atelier.harnesses import HARNESSES
+from atelier.usecases.install import install
 
 OWN = Path(__file__).parents[3] / "config/agents"
 
@@ -27,8 +27,8 @@ def agents(tmp_path) -> Path:
 
 @pytest.fixture
 def home(tmp_path) -> Path:
-    for program in PROGRAMS.values():
-        (tmp_path / "home" / program.home).mkdir(parents=True)
+    for harness in HARNESSES.values():
+        (tmp_path / "home" / harness.home).mkdir(parents=True)
     return tmp_path / "home"
 
 

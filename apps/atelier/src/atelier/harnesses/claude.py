@@ -1,21 +1,88 @@
-"""Claude Code: https://code.claude.com/docs/en/hooks"""
+"""Claude Code: https://code.claude.com/docs/en/sub-agents and https://code.claude.com/docs/en/hooks"""
 
 import json
 import re
 from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
+from typing import TypedDict
 
-from atelier.harness import CommandRun, Payload
-from atelier.text import clean, read_output
+from atelier.domain.command import CommandRun
+from atelier.domain.role import Role
+from atelier.harnesses.output import clean, read_output
+from atelier.harnesses.role_text import document, option
 
 FAILURE = re.compile(r"Exit code (\d+)(?:\n|$)")
 TASK_ID = re.compile(r"<task-id>([^<]+)</task-id>")
 TASK_EXIT = re.compile(r"exit code (\d+)\)?</summary>")
 
 
+class BashInput(TypedDict):
+    command: str
+
+
+class BashResponse(TypedDict, total=False):
+    stdout: str
+    stderr: str
+    interrupted: bool
+    exitMeaning: str
+    persistedOutputPath: str
+    backgroundTaskId: str
+    backgroundOutputPath: str
+
+
+class HookPayload(TypedDict, total=False):
+    """The fields that we read; each event brings some of them."""
+
+    hook_event_name: str
+    session_id: str
+    agent_id: str
+    cwd: str
+    transcript_path: str
+    agent_transcript_path: str
+    tool_name: str
+    tool_input: BashInput
+    tool_response: BashResponse
+    duration_ms: float
+    error: str
+
+
+class Attachment(TypedDict, total=False):
+    commandMode: str
+    prompt: str
+
+
+class Origin(TypedDict, total=False):
+    kind: str
+
+
+class Message(TypedDict):
+    content: str | list[object]
+
+
+class TranscriptRecord(TypedDict, total=False):
+    attachment: Attachment | None
+    origin: Origin | None
+    message: Message
+
+
 class Claude:
-    def read_command(self, payload: Payload) -> CommandRun | None:
+    home = Path(".claude")
+    roles = Path(".claude/agents")
+
+    def role_file(self, role: Role, model: str | None) -> str:
+        header = [f"name: {role.name}", f"description: {json.dumps(role.description)}"]
+        if model:
+            header.append(f"model: {model}")
+        if role.read_only:
+            header.append("tools: Read, Grep, Glob, Bash")
+        return document(header, role)
+
+    def command(self, role: str, model: str | None, prompt: str) -> list[str]:
+        options = ["--agent", role, *option("--model", model)]
+        return ["claude", "-p", prompt, *options, "--dangerously-skip-permissions"]
+
+    def read_command(self, payload: HookPayload) -> CommandRun | None:
         """Claude reports a failed command as an error text, and any other as a response."""
         event = payload.get("hook_event_name")
         if (
@@ -34,12 +101,12 @@ class Claude:
             return with_response(run, payload["tool_response"])
         return with_error(run, payload["error"])
 
-    def stopped_agent(self, payload: Payload) -> str | None:
+    def stopped_agent(self, payload: HookPayload) -> str | None:
         ends = ("SubagentStop", "Stop")
         return agent_of(payload) if payload.get("hook_event_name") in ends else None
 
     def finish(
-        self, payload: Payload, running: Sequence[CommandRun]
+        self, payload: HookPayload, running: Sequence[CommandRun]
     ) -> list[CommandRun]:
         """Only the agent's transcript says how a background command ended; nothing else is read."""
         transcript = payload.get("agent_transcript_path") or payload["transcript_path"]
@@ -55,12 +122,12 @@ class Claude:
         ]
 
 
-def agent_of(payload: Payload) -> str:
+def agent_of(payload: HookPayload) -> str:
     """The main agent has no id of its own, so it is its session."""
     return payload.get("agent_id") or payload["session_id"]
 
 
-def with_response(run: CommandRun, response: Payload) -> CommandRun:
+def with_response(run: CommandRun, response: BashResponse) -> CommandRun:
     if task := response.get("backgroundTaskId"):
         return replace(
             run,
@@ -77,7 +144,7 @@ def with_response(run: CommandRun, response: Payload) -> CommandRun:
     return replace(run, exit=response_exit(response), output=output)
 
 
-def response_exit(response: Payload) -> int | None:
+def response_exit(response: BashResponse) -> int | None:
     """For `grep`, `diff` and the like, Claude takes exit code 1 as an answer and says which."""
     if response.get("interrupted"):
         return None
@@ -114,12 +181,13 @@ def task_exits(transcript: Path) -> dict[str | None, int]:
     return exits
 
 
-def notice(record: Payload) -> str | None:
+def notice(record: TranscriptRecord) -> str | None:
     """Claude's own notice, never a text that repeats one: an attachment while the agent works, a message when it waits."""
-    attachment = record.get("attachment") or {}
+    attachment: Attachment = record.get("attachment") or {}
     if attachment.get("commandMode") == "task-notification":
         return attachment["prompt"]
-    if (record.get("origin") or {}).get("kind") == "task-notification":
+    origin: Origin = record.get("origin") or {}
+    if origin.get("kind") == "task-notification":
         content = record["message"]["content"]
         return content if isinstance(content, str) else None
     return None

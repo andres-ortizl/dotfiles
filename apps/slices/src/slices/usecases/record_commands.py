@@ -2,7 +2,7 @@ from collections.abc import Callable, Sequence
 from datetime import datetime
 from pathlib import Path
 
-from atelier.harness import CommandRun
+from atelier.domain.command import CommandRun
 
 from slices.domain.assignment import (
     Assignment,

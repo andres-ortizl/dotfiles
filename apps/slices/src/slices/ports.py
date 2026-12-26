@@ -5,7 +5,7 @@ from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import Protocol
 
-from atelier.harness import CommandRun
+from atelier.domain.command import CommandRun
 
 from slices.domain.agents import AgentChoice
 from slices.domain.assignment import Assignment

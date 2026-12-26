@@ -3,13 +3,13 @@ from pathlib import Path
 
 import pytest
 
-from atelier.harness import CommandRun
-from atelier.harnesses import HARNESSES
-from atelier.text import LONGEST_OUTPUT, read_output
+from atelier.domain.command import CommandRun
+from atelier.harnesses import HOOK_READERS
+from atelier.harnesses.output import LONGEST_OUTPUT, read_output
 
 # Payloads of Claude Code 2.1.358, with the paths and the ids changed.
 PAYLOADS = json.loads((Path(__file__).parent / "claude_payloads.json").read_text())
-claude = HARNESSES["claude"]
+claude = HOOK_READERS["claude"]
 
 
 def notice(task: str, summary: str) -> str:
