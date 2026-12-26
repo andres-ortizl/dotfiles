@@ -222,7 +222,7 @@ def rehearse_command(
     refused = []
     for slice_id in slices_to_rehearse(folder.load().plan, names or []):
         try:
-            event = rehearse(
+            rehearsal = rehearse(
                 slice_id,
                 GitRepository().top(Path.cwd()),
                 loops=folder,
@@ -230,7 +230,13 @@ def rehearse_command(
                 clock=clock,
                 immutable=rules.immutable_paths,
             )
-            print(entry_line(Entry(event, None)), flush=True)
+            print(entry_line(Entry(rehearsal.event, None)), flush=True)
+            if rehearsal.passes_already:
+                print(
+                    f"  warning: the checks of {slice_id} already pass before the work, so none"
+                    " proves it. Add one that fails today, unless the slice keeps behaviour.",
+                    flush=True,
+                )
         except SlicesError as error:
             refused.append(str(error))
     if refused:

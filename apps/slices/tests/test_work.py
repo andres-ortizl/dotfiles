@@ -205,10 +205,26 @@ def refused(message: str):
 
 def test_a_rehearsal_keeps_how_each_check_ended(new_desk):
     new_desk.shell.results["check one"] = (1, "not yet")
-    event = new_desk.rehearse()
+    event = new_desk.rehearse().event
     assert event.data.exits == {"AC1": 1, "AC2": 0}
     evidence = new_desk.loops.path / "evidence/rehearsal/S1-first/AC1.txt"
     assert evidence.read_text() == "$ check one\nexit 1, 0.1 s\n\nnot yet"
+
+
+@pytest.mark.parametrize(
+    ("check", "result", "passes"),
+    [
+        ("check one", (0, "ok"), True),
+        ("check one", (1, "not yet"), False),
+        ("check two", (1, ""), True),
+        ("check two", (0, "old name"), False),
+    ],
+)
+def test_a_rehearsal_says_when_every_check_passes_already(
+    new_desk, check, result, passes
+):
+    new_desk.shell.results[check] = result
+    assert new_desk.rehearse().passes_already is passes
 
 
 def test_a_check_that_cannot_start_refuses_the_rehearsal_and_the_others_still_run(
@@ -542,6 +558,7 @@ def test_the_second_review_gets_the_commit_of_the_first(desk):
     desk.submit(replace(SHIP, verdict=Verdict.FIX, findings=(evil,)))
     text = assignment_text(desk.assign())
     assert text.count("\n## Steps") == text.count("\n## Constraints") == 1
+    assert "Reproduce each finding above, then fix it" in text
     desk.repository.heads["/tree"] = "h2"
     desk.submit(replace(DONE, head="h2"))
     assert "`git diff h1 h2`" in assignment_text(desk.assign(Actor.REVIEWER))

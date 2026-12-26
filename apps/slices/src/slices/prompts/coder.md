@@ -8,7 +8,7 @@ $facts
 
 $steps
 
-A check in the plan can be wrong, or the slice can need a decision that is not yours. Then stop: hand in the report with `stop` and without `head`.
+At a red flag of the general rules, or when a check of the plan is wrong, stop: hand in the report with `stop` and without `head`.
 
 ## Hand in
 

@@ -10,8 +10,8 @@ from slices.domain.events import Actor, DecisionMade
 from slices.domain.report import CoderReport, Finding, ReviewerReport, Verdict
 from slices.usecases.assign import Work
 
-# `Merge`, `Ends in` and `Linear` are for who runs the loop; the others have their own section.
-NOT_NOTES = {"Goal", "Constraints", "Acceptance", "Merge", "Ends in", "Linear"}
+# `Merge`, `Ends in` and `Ticket` are for who runs the loop; the others have their own section.
+NOT_NOTES = {"Goal", "Constraints", "Acceptance", "Merge", "Ends in", "Ticket"}
 
 
 def assignment_text(work: Work) -> str:
@@ -68,7 +68,10 @@ def steps(work: Work) -> Iterable[str]:
     if work.assignment.role is Actor.REVIEWER:
         yield f"Read the diff: `git diff {base} {head}`. Read the code that it touches too."
         if work.review and not is_passed(work.review):
-            yield "Make sure that each finding above is fixed, with the case that showed it."
+            yield (
+                "Make sure that each finding above is fixed, with the case that showed it."
+                " When the coder could not reproduce one, prove it with a case or drop it."
+            )
             yield (
                 f"Then review what changed since that review: `git diff {work.review.head} {head}`."
                 " Name a late finding in `notices`."
@@ -82,7 +85,11 @@ def steps(work: Work) -> Iterable[str]:
     if work.review and is_passed(work.review):
         yield "The last review passed. Fix only what the message that came with this assignment asks."
     elif work.review:
-        yield "Fix each finding above, the P2 ones too when the fix is small."
+        yield (
+            "Reproduce each finding above, then fix it, the P2 ones too when the fix is small."
+            " When you cannot reproduce one, change nothing for it and say in `not_checked`"
+            " what you ran."
+        )
     else:
         yield "Do the goal, and only that. For each new behaviour, write the test first and keep how it failed."
     yield "Run only the tests of what you change; `submit` runs the checks."

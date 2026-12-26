@@ -83,7 +83,8 @@ def test_a_slice_from_the_plan_to_its_pass(repo, tmp_path, slices, monkeypatch):
         assert code == 0, err
         return out
 
-    assert "AC1 exit 1, AC2 exit 2" in run("rehearse", loop)
+    rehearsed = run("rehearse", loop)
+    assert "AC1 exit 1, AC2 exit 2" in rehearsed and "already pass" not in rehearsed
     run(
         "record", loop, "loop.started", "--slice", "plan", "--by", "user", "approval=ok"
     )
