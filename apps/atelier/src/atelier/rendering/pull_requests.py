@@ -1,14 +1,16 @@
-"""How an assessment looks as JSON, as plain lines and as a terminal table."""
+"""How an assessment looks as JSON, as plain lines, as a terminal table and as a page."""
 
 import os
 import sys
 from collections.abc import Sequence
+from html import escape
 from typing import Any
 
 from rich.console import Console
 from rich.table import Table
 
 from atelier.domain.pull_request import Assessment, CheckOutcome, Finding, State
+from atelier.rendering.kit import document, empty, named, paragraph, section, table
 
 COLUMNS = (
     "PR",
@@ -124,3 +126,29 @@ def behind(assessment: Assessment) -> str:
 
 def blocker_details(assessment: Assessment) -> str:
     return "; ".join(blocker.detail for blocker in assessment.blockers)
+
+
+def pull_requests_page(assessments: Sequence[Assessment], when: str) -> str:
+    columns = ("Pull request", "CI", "Review", "Threads", "Blockers")
+    body = (
+        table("at-pulls", columns, map(pull_request_row, assessments))
+        if assessments
+        else empty("No open PR.")
+    )
+    return document("Pull requests", [section("Pull requests", paragraph(when), body)])
+
+
+def pull_request_row(assessment: Assessment) -> str:
+    pr = assessment.pull_request
+    target = f"On {pr.base}" if pr.is_open else pr.state.capitalize()
+    blockers = blocker_details(assessment) or "None"
+    score = f"{pr.review.score}/5" if pr.review else "-"
+    link = f'<a href="{escape(pr.ref.url)}"><code>#{pr.ref.number}</code></a>'
+    cells = (
+        f"{link} {escape(pr.head_branch)}<small>{escape(target)}</small>",
+        named("CI", (pr.ci or "-").capitalize()),
+        named("Review", score),
+        named("Threads", str(pr.open_threads)),
+        named("Blockers:", escape(blockers)),
+    )
+    return "<tr>" + "".join(f"<td>{cell}</td>" for cell in cells) + "</tr>"

@@ -13,7 +13,7 @@ from atelier.domain.events import (
     ReviewFinished,
 )
 from atelier.domain.loop import Loop
-from atelier.domain.progress import CLOSED, WORK_PASSED, Progress, State
+from atelier.domain.progress import CLOSED, MAX_ROUNDS, WORK_PASSED, Progress, State
 from atelier.domain.pull_request import (
     Assessment,
     PullRequestRef,
@@ -28,6 +28,9 @@ class SliceStatus:
     review: ReviewFinished | None
     followups: int
     next: str
+    after: tuple[str, ...]
+    question: str
+    """What only the user can answer now, empty when nothing waits for them."""
 
 
 @dataclass(frozen=True)
@@ -36,6 +39,7 @@ class LoopStatus:
     blockers: tuple[str, ...]
     followups: int
     notices: int
+    started: bool
     finished: bool
 
 
@@ -49,6 +53,8 @@ def loop_status(loop: Loop) -> LoopStatus:
                 progress.last(ReviewFinished),
                 count_open(loop, FollowupOpened, progress.slice.id),
                 next_step(loop, progress),
+                tuple(loop.plan.dependencies(progress.slice.id)),
+                question(progress),
             )
         )
     blockers = [] if loop.started else ["the user has not approved the plan"]
@@ -61,6 +67,7 @@ def loop_status(loop: Loop) -> LoopStatus:
         tuple(blockers),
         count_open(loop, FollowupOpened),
         count_open(loop, NoticeRaised),
+        loop.started,
         loop.finished,
     )
 
@@ -85,6 +92,17 @@ def count_open(loop: Loop, shape: type, slice_id: str | None = None) -> int:
         and slice_id in (None, event.slice)
         for event in loop.events
     )
+
+
+def question(progress: Progress) -> str:
+    match progress.state:
+        case State.PASSED | State.PR:
+            return "; ".join(check.text for check in progress.questions)
+        case State.STOPPED if progress.stop and not progress.is_answered:
+            return progress.stop.gate
+        case State.BLOCKED:
+            return f"How to go on after {MAX_ROUNDS} rounds without a pass"
+    return ""
 
 
 def next_step(loop: Loop, progress: Progress) -> str:

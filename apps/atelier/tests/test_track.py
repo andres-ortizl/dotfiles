@@ -21,7 +21,8 @@ from atelier.domain.loop import Loop
 from atelier.domain.plan import parse_plan
 from atelier.domain.pull_request import State, parse_reference
 from atelier.infrastructure.repository_rules import load_rules
-from atelier.rendering.loop_status import loop_json, loop_page, print_loop
+from atelier.rendering.loop_page import loop_page
+from atelier.rendering.loop_status import loop_json, print_loop
 from atelier.usecases.track import land, loop_status, open_pull_requests
 
 OPEN_THE_PR = "open its PR and record pr.opened: `atelier pr` says how"
@@ -131,6 +132,17 @@ def test_the_views_hold_text_that_looks_like_markup(story, capsys):
     assert "| S1-first | a \\| b [red] <script> | todo |" in capsys.readouterr().out
     page = loop_page("epic", found, "now")
     assert "&lt;script&gt;" in page and "<script>" not in page
+
+
+def test_a_page_asks_the_user_what_only_they_can_answer(story):
+    def page() -> str:
+        return loop_page("epic", loop_status(story.loop), "now")
+
+    story.code()
+    story.add(SliceStopped("Keep the old name?", "b", "c"), Actor.CODER, round=1)
+    assert page().count("Your decision") == 1 and "Keep the old name?" in page()
+    story.add(ANSWER, Actor.USER)
+    assert "Your decision" not in page() and 'class="at-loop"' in page()
 
 
 def test_only_a_merged_pr_lands(story, folder, now):

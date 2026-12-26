@@ -1,0 +1,134 @@
+[
+  {
+    "activityType": "atelier.decision",
+    "content": {
+      "no_reply": "The search stays as it is.",
+      "options": [
+        {
+          "cost": "One locked folder hides every match.",
+          "title": "Stop the search"
+        },
+        {
+          "cost": "People know that it is incomplete, but not which folders to check.",
+          "title": "Show a count"
+        },
+        {
+          "cost": "A long list can push the matches off the screen.",
+          "title": "List every path"
+        }
+      ],
+      "problem": "Search skips the folders that it cannot read. With one of six locked, \"No matches\" looks like an answer for all six.",
+      "question": "What should a partial search show?",
+      "recommend": "B",
+      "why": "\"No matches. Skipped 1 folder.\" keeps the results useful and makes the gap clear."
+    },
+    "messageId": "partial-search",
+    "type": "ACTIVITY_SNAPSHOT"
+  },
+  {
+    "activityType": "atelier.comparison",
+    "content": {
+      "caption": "Median of 20 runs, in milliseconds. Lower is faster.",
+      "items": [
+        {
+          "name": "Cold start",
+          "values": [
+            480,
+            320
+          ]
+        },
+        {
+          "name": "First match",
+          "values": [
+            360,
+            120
+          ]
+        },
+        {
+          "name": "Rename",
+          "values": [
+            200,
+            160
+          ]
+        }
+      ],
+      "series": [
+        "Before",
+        "After"
+      ],
+      "title": "Search times"
+    },
+    "messageId": "search-times",
+    "type": "ACTIVITY_SNAPSHOT"
+  },
+  {
+    "activityType": "atelier.trend",
+    "content": {
+      "caption": "Each Monday, after the full scan.",
+      "points": [
+        {
+          "at": "2026-03-02T00:00",
+          "values": [
+            310
+          ]
+        },
+        {
+          "at": "2026-03-09T00:00",
+          "values": [
+            340
+          ]
+        },
+        {
+          "at": "2026-03-16T00:00",
+          "values": [
+            280
+          ]
+        }
+      ],
+      "series": [
+        "Index"
+      ],
+      "title": "Size of the index",
+      "unit": "MB"
+    },
+    "messageId": "index-size",
+    "type": "ACTIVITY_SNAPSHOT"
+  },
+  {
+    "activityType": "atelier.history",
+    "content": {
+      "moments": [
+        {
+          "at": "09:24",
+          "text": "The index found all 240 test files.",
+          "what": "Report"
+        },
+        {
+          "at": "09:31",
+          "text": "Two files with the same name shared a key.",
+          "verdict": "fix",
+          "what": "Review"
+        },
+        {
+          "at": "09:44",
+          "text": "Both copies are in the results now.",
+          "verdict": "ship",
+          "what": "Review"
+        }
+      ],
+      "title": "What happened"
+    },
+    "messageId": "what-happened",
+    "type": "ACTIVITY_SNAPSHOT"
+  },
+  {
+    "activityType": "atelier.closing",
+    "content": {
+      "changed": "Search reads the file names from an index.",
+      "checked": "All 18 tests of the index passed.",
+      "not_checked": "Network drives and locked folders."
+    },
+    "messageId": "closing",
+    "type": "ACTIVITY_SNAPSHOT"
+  }
+]

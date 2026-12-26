@@ -7,6 +7,7 @@ from atelier.rendering.pull_requests import (
     assessment_line,
     assessment_table,
     print_assessments,
+    pull_requests_page,
 )
 
 MERGED = pull_request(3, state=State.MERGED, merge_commit="f" * 40)
@@ -69,3 +70,11 @@ def test_the_table_is_only_for_a_terminal_with_colour(monkeypatch, capsys):
     monkeypatch.setenv("NO_COLOR", "1")
     print_assessments(ready)
     assert capsys.readouterr().out == assessment_line(ready[0]) + "\n"
+
+
+def test_the_page_has_what_blocks_each_pr():
+    failed = pull_request(checks=(FAILED,), head_branch="<b>", open_threads=2)
+    page = pull_requests_page([assess(failed), assess(MERGED)], "now")
+    assert "CI failed: lint; 2 Greptile threads open" in page and "Merged" in page
+    assert "&lt;b&gt;" in page and "<b>" not in page
+    assert "No open PR." in pull_requests_page([], "now")

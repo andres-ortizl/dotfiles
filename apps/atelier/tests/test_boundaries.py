@@ -15,8 +15,10 @@ ALLOWED = {
         "datetime",
         "enum",
         "hashlib",
+        "itertools",
         "re",
         "shlex",
+        "string",
         "typing",
         "atelier.domain",
     },
@@ -40,6 +42,7 @@ ALLOWED = {
     },
     "rendering": {
         "collections.abc",
+        "datetime",
         "html",
         "importlib.resources",
         "os",

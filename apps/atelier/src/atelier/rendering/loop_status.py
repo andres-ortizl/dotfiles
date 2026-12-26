@@ -1,9 +1,6 @@
-"""Where a loop is: as JSON, as lines or a table, and as a page."""
+"""Where a loop is, as JSON and as lines or a table."""
 
 from collections.abc import Iterable, Sequence
-from html import escape
-from importlib.resources import files
-from string import Template
 from typing import Any
 
 from rich.console import Console
@@ -103,28 +100,3 @@ def summary(status: LoopStatus) -> str:
     states = [item.progress.state for item in status.slices]
     counts = ", ".join(f"{states.count(s)} {s}" for s in dict.fromkeys(states))
     return f"{counts}; {status.followups} follow-ups and {status.notices} notices open"
-
-
-def loop_page(name: str, status: LoopStatus, when: str) -> str:
-    """One file without anything from outside, to open or to send."""
-    template = files("atelier.rendering").joinpath("status.html").read_text("utf-8")
-    slices = []
-    for item in status.slices:
-        row = [escape(cell) for cell in cells(item)]
-        row[2] = f'<b class="{row[2].replace(" ", "-")}">{row[2]}</b>'
-        slices.append(row)
-    return Template(template).substitute(
-        name=escape(name),
-        when=escape(when),
-        summary=escape(summary(status)),
-        blockers="".join(f"<li>{escape(text)}</li>" for text in status.blockers),
-        slices=html_table(COLUMNS, slices),
-    )
-
-
-def html_table(columns: Sequence[str], rows: Iterable[Sequence[str]]) -> str:
-    head = "".join(f"<th>{column}</th>" for column in columns)
-    body = "".join(
-        "<tr>" + "".join(f"<td>{cell}</td>" for cell in row) + "</tr>" for row in rows
-    )
-    return f"<table><tr>{head}</tr>{body}</table>"

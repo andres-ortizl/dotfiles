@@ -21,7 +21,7 @@ Never edit the files of the program. The state of a slice is worked out from the
 | To | Run |
 |---|---|
 | see where each slice is and what it waits for | `atelier status <loop>` (`--json`, `--html <file>`) |
-| see how the repository delivers and what blocks each PR | `atelier pr <loop>`, or `atelier pr <PR>...` (`--wait`, `--check`) |
+| see how the repository delivers and what blocks each PR | `atelier pr <loop>`, or `atelier pr <PR>...` (`--wait`, `--check`, `--html <file>`) |
 | try the checks of the plan before the work | `atelier rehearse <loop> [SLICE...]` |
 | get the next round of a slice, as the agent that does it | `atelier assignment <loop> <slice> --role coder\|reviewer` |
 | start the agents of some slices, in any harness | `atelier run <loop> [SLICE...]` |
@@ -59,7 +59,7 @@ Record each answer of the user as a `decision.made --by user` on its slice. A sl
 5. Give the plan to `reviewer`, with two questions per slice: does a much simpler change reach the same goal, and does it fix the cause of a need that somebody has? Change the plan for each concrete case.
 6. Run `atelier rehearse <loop>` in a checkout of the base. A check may fail there; it may not fail to start. When every check of a slice already passes, none proves the change: add one that fails today, or say that the slice keeps behaviour. A search does not cover the `immutable_paths` of the repository: `rehearse` refuses it. Fix the plan until every slice is rehearsed.
 7. Send `explorer` for a pre-mortem: what in the code would make the coder of each slice stop? Settle each point in the plan, or make it a question.
-8. Check the plan against every earlier answer of the user. Show the user the slices, their order and every open question, each with a recommendation. Wait for the approval, and record it: `atelier record <loop> loop.started --slice plan --by user approval="..."`.
+8. Check the plan against every earlier answer of the user. Show the user the slices and their order, with the page of `atelier status <loop> --html <file>`, and every open question, each with a recommendation. Wait for the approval, and record it: `atelier record <loop> loop.started --slice plan --by user approval="..."`.
 
 The approval allows in advance to run the slices, in a workflow too, to push them, to open their PRs and to decide as above. The merge stays with the user. After a change to a check, rehearse that slice again.
 
@@ -106,7 +106,7 @@ When a slice has a ticket, move it to In Progress when its slice starts.
 
 ## Status
 
-When the user asks how it goes, run `atelier status <loop>` and paste its table; with open PRs, `atelier pr <loop>` too. Then give the decisions since the last time (`atelier log <loop> --type decision.made --since <date>`) and the next step. Never answer from memory.
+When the user asks how it goes, run `atelier status <loop> --html <file>` and show the page, or paste the table that it prints where no page can be shown; with open PRs, `atelier pr <loop>` too. Then give the decisions since the last time (`atelier log <loop> --type decision.made --since <date>`) and the next step. Never answer from memory.
 
 ## Ship
 

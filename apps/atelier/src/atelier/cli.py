@@ -22,6 +22,7 @@ from atelier.infrastructure.event_format import data_class, encode, parse_data
 from atelier.infrastructure.git import GitRepository
 from atelier.infrastructure.github import GitHub
 from atelier.infrastructure.loop_folder import LoopFolder
+from atelier.infrastructure.page_file import read_page
 from atelier.infrastructure.python_environment import UvEnvironment
 from atelier.infrastructure.report_format import parse_report
 from atelier.infrastructure.repository_rules import load_rules, rules_folder
@@ -29,8 +30,14 @@ from atelier.infrastructure.role_files import install_roles
 from atelier.infrastructure.shell import Bash
 from atelier.rendering.assignment import assignment_text
 from atelier.rendering.events import entry_line
-from atelier.rendering.loop_status import loop_json, loop_page, print_loop
-from atelier.rendering.pull_requests import assessment_json, print_assessments
+from atelier.rendering.loop_page import loop_page
+from atelier.rendering.loop_status import loop_json, print_loop
+from atelier.rendering.page import EXAMPLES, WORDS, page
+from atelier.rendering.pull_requests import (
+    assessment_json,
+    print_assessments,
+    pull_requests_page,
+)
 from atelier.usecases.assign import assign
 from atelier.usecases.check_pull_requests import (
     check_pull_requests,
@@ -57,6 +64,22 @@ app = typer.Typer(
 
 
 LoopArgument = Annotated[Path, typer.Argument(help="The loop folder")]
+
+
+HtmlOption = Annotated[
+    Path | None, typer.Option("--html", help="Also write it as a page to this file")
+]
+
+
+def local_time() -> str:
+    return datetime.now().astimezone().strftime("%Y-%m-%d %H:%M")
+
+
+def write_page(path: Path, html: str) -> None:
+    try:
+        path.write_text(html, "utf-8")
+    except OSError as error:
+        raise AtelierError(f"cannot write {path}: {error.strerror}") from None
 
 
 def own_redactor() -> Redactor:
@@ -342,20 +365,17 @@ def status(
     check: Annotated[
         bool, typer.Option("--check", help="Exit 3 when the loop is blocked")
     ] = False,
-    page: Annotated[
-        Path | None,
-        typer.Option("--html", help="Also write the state of the loop as a page"),
-    ] = None,
+    html: HtmlOption = None,
 ) -> None:
     """Where each slice of a loop is and what it waits for, from its events.
 
-    It does not ask GitHub: `atelier pr` does.
+    It does not ask GitHub: `atelier pr` does. The page of a loop that nobody approved yet is the tree
+    of its plan.
     """
     folder = open_loop(loop)
     found = loop_status(folder.load())
-    if page:
-        when = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M")
-        page.write_text(loop_page(folder.name, found, when), "utf-8")
+    if html:
+        write_page(html, loop_page(folder.name, found, local_time()))
     if as_json:
         print(json.dumps({"schema": STATUS_SCHEMA, **loop_json(found)}, indent=2))
     else:
@@ -391,6 +411,7 @@ def pr(
     interval: Annotated[
         int, typer.Option("--interval", help="Seconds between --wait polls")
     ] = 60,
+    html: HtmlOption = None,
 ) -> None:
     """Everything that blocks each PR, from GitHub. For a loop: its open PRs, and how its repository delivers.
 
@@ -413,6 +434,8 @@ def pr(
         if wait
         else check_pull_requests(refs, host)
     )
+    if html:
+        write_page(html, pull_requests_page(found, local_time()))
     if as_json:
         data = {
             "schema": STATUS_SCHEMA,
@@ -430,6 +453,36 @@ def pr(
             print("no open PR")
     if check and any(item.pull_request.is_open and not item.ready for item in found):
         raise typer.Exit(EXIT_NOT_READY)
+
+
+Language = StrEnum("Language", list(WORDS))
+
+
+@app.command("render", epilog="Example: atelier render data.json page.html")
+def render_command(
+    data: Annotated[
+        Path | None, typer.Argument(help="A JSON list of components")
+    ] = None,
+    target: Annotated[Path | None, typer.Argument(help="The page to write")] = None,
+    language: Annotated[
+        Language, typer.Option("--language", help="Of the words that the page adds")
+    ] = Language["en"],
+    examples: Annotated[
+        bool, typer.Option("--examples", help="Print one of each component, to copy")
+    ] = False,
+) -> None:
+    """Make a page from data: a decision, a comparison, a trend, a history or a closing note.
+
+    Give what you want to show, never how. The data chooses the form, such as columns or rows and
+    the direction of the bars. A decision always comes first.
+    """
+    if examples:
+        print(EXAMPLES.read_text("utf-8"), end="")
+        return
+    if not data or not target:
+        raise AtelierError("give the data and the page; --examples prints the data")
+    write_page(target, page(target.stem, read_page(data), language))
+    print(target)
 
 
 @app.command("land", epilog="Example: atelier land <loop>")
