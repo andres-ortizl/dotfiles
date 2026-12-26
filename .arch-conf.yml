@@ -55,6 +55,7 @@
     ~/.config/zed/debug.json: config/zed/debug_python_example.json
     ~/.pi/agent/settings.json: config/pi/settings.json
     ~/.pi/agent/AGENTS.md: AGENTS.md
+    ~/.config/opencode/AGENTS.md: AGENTS.md
     ~/.pi/agent/skills: config/agents/skills
     ~/.pi/agent/themes: config/pi/themes
     ~/.pi/agent/extensions: config/pi/extensions

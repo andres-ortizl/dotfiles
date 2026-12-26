@@ -34,33 +34,14 @@ Never edit the files of the program. The state of a slice is worked out from the
 
 A slice answers to its id or its number: `S3-routes` or `S3`. When a command refuses, its message says what to do; do that and do not go around it.
 
-## Packs
-
-A pack is a short file of rules for one kind of slice. The generic ones are in [`packs/`](packs/). Those of a repository are in its profile, `~/code/dotfiles/config/agents/profiles/<repo>/packs/`.
-
-| Pack | For a slice that |
-|---|---|
-| [`contract-change`](packs/contract-change.md) | changes a route, schema, tool, wire key, file format or visible behaviour |
-| [`rename`](packs/rename.md) | removes or renames a name or a value across the tree |
-| [`generated-files`](packs/generated-files.md) | regenerates a committed file |
-| [`dependency-upgrade`](packs/dependency-upgrade.md) | changes a lock file |
-| [`stacked-prs`](packs/stacked-prs.md) | goes in a stack of PRs |
-| [`worktrees`](packs/worktrees.md) | runs next to another one, or in a session isolated in a worktree |
-| [`live-probe`](packs/live-probe.md) | calls a live API, or depends on what one accepts |
-| [`measurement`](packs/measurement.md) | compares a number, or adds telemetry |
-| [`ci-failure`](packs/ci-failure.md) | has a red check on its PR |
-
-Match each slice against both lists. Turn each pack into checks and `Constraints` lines of the slice.
-
 ## Decide or stop
 
 The approval of the plan is an approval to decide inside it. When a decision can be undone and stays inside the goal, the scope and the locked decisions, take the best option and go on. Record it: `slices record <loop> decision.made --slice <id> chosen=... over=... why=... revert=...`. The user can veto it: `item.closed closes=L12 result=vetoed --by user`. A veto becomes a new slice.
 
-Stop and ask only for these:
+Stop only at a red flag of the general rules. In a loop:
 
-- An approval boundary of AGENTS.md: a dependency, a public contract, deleted data, security, production, an outside service.
-- A slow or costly run: more than 20 minutes, or one that holds up other slices. Give the time, the cost, what it unblocks and a smaller option.
-- A change to the goal, the scope, a locked decision or a choice of the user. Ask "this revises your earlier choice of X to Y, confirm?". Record the change with `revises=<id>`. No new work starts until the user's own `decision.made`, with `revises=<id of the change>`, is there.
+- For a long or costly run, or one that holds up other slices, give the time, the cost, what it unblocks and a smaller option.
+- A change to the goal, the scope, a locked decision or a choice of the user is recorded with `revises=<id>`. No new work starts until the user's own `decision.made`, with `revises=<id of the change>`, is there.
 
 Record each answer of the user as a `decision.made --by user` on its slice. A slice that stopped, or that used its three rounds, waits for that event.
 
@@ -68,18 +49,19 @@ Record each answer of the user as a `decision.made --by user` on its slice. A sl
 
 1. Make the folder and copy [`templates/plan.md`](templates/plan.md) into it as `plan.md`.
 2. Send `explorer` to map the code. Put its map under "Code map", with files by symbol and not by line.
-3. Write the slices. Each one is a behaviour that somebody can check, small enough for one review.
+3. Write the slices. Each one is a behaviour that somebody can check, small enough for one review. Put first the one that can prove the plan wrong.
+   - When a slice is of a kind that the `coding` skill or the profile of the repository lists, cite the file in it and turn its rules into checks and constraints.
 4. Write the checks. A check is a command that the program runs from the root of the repository:
    - `-> pass` means exit code 0, and `-> no output` means that a search finds nothing. `-> pending user` is for what only the user can judge.
    - It runs the real thing where it will run, not a constant of the code.
    - It names the test files of what the slice changes. The whole suite runs once, before the PR, and never as the check of a slice. When a slice does need it, write `-> pass: whole suite because ...`.
    - `(paid)` marks a check that costs money. The coder runs it once by hand.
 5. Give the plan to `reviewer`, with two questions per slice: does a much simpler change reach the same goal, and does it fix the cause of a need that somebody has? Change the plan for each concrete case.
-6. Run `slices rehearse <loop>` in a checkout of the base. A check may fail there; it may not fail to start. Fix the plan until every slice is rehearsed.
+6. Run `slices rehearse <loop>` in a checkout of the base. A check may fail there; it may not fail to start. When every check of a slice already passes, none proves the change: add one that fails today, or say that the slice keeps behaviour. A search does not cover the `immutable_paths` of the repository: `rehearse` refuses it. Fix the plan until every slice is rehearsed.
 7. Send `explorer` for a pre-mortem: what in the code would make the coder of each slice stop? Settle each point in the plan, or make it a question.
-8. Show the user the slices, their order and every open question, each with a recommendation. Wait for the approval, and record it: `slices record <loop> loop.started --slice plan --by user approval="..."`.
+8. Check the plan against every earlier answer of the user. Show the user the slices, their order and every open question, each with a recommendation. Wait for the approval, and record it: `slices record <loop> loop.started --slice plan --by user approval="..."`.
 
-The approval lets you run the slices, open their PRs and decide as above; nothing else does. After a change to a check, rehearse that slice again.
+The approval allows in advance to run the slices, in a workflow too, to push them, to open their PRs and to decide as above. The merge stays with the user. After a change to a check, rehearse that slice again.
 
 ## Run
 
@@ -93,6 +75,8 @@ The program works out the round, picks the worktree, prints the work, runs the c
 - `--base <commit>` starts from another commit: the head of the slice that it depends on, or the new base after a rebase.
 - After `fix`, start the coder again, then the reviewer. After three rounds without a pass, the slice waits for the user.
 - For a small slice you can be the coder: run the two commands yourself. The reviewer is always another agent.
+- Prepare the worktree of a slice as its repository says before the coder starts, and say so in `Constraints`. The tools of a server that a subagent inherits point at the checkout of your session, not at its worktree.
+- To commit to a lower branch while a coder works in the same worktree, build the commit with a temporary `GIT_INDEX_FILE` and `git commit-tree`.
 
 ### Other harnesses
 
@@ -108,17 +92,17 @@ Such a loop runs with `slices run <loop> [SLICE...]`, in the background. It star
 
 ### Several slices in Claude
 
-Two or more independent slices at once run through the workflow, never as agents that you start side by side:
+Two or more independent slices at once run through the workflow, never as agents that you start side by side. From a session isolated in a worktree, run them one after another instead: the guard refuses git to the agents of the later rounds.
 
 ```
 Workflow({ name: "slices-wave", args: { loop: "<absolute path>", slices: [ { id: "S1", base: "<commit>" } ] } })
 ```
 
-If the name is not found, pass `scriptPath: "~/code/dotfiles/config/claude/workflows/slices-wave.js"`. Resume a broken one with `resumeFromRunId`.
+Resume a broken one with `resumeFromRunId`.
 
 When agents end, run `slices status <loop>` and read the last report of each slice. A summary of an agent is not evidence; the events are. When a slice ends without a PR, put its work where its **Ends in** line says and record `slice.finished result=...`.
 
-With a **Linear** ticket, move it to In Progress when its slice starts.
+When a slice has a ticket, move it to In Progress when its slice starts.
 
 ## Status
 
@@ -126,7 +110,7 @@ When the user asks how it goes, run `slices status <loop>` and paste its table. 
 
 ## Ship
 
-Push nothing until every slice of the delivery passed its review. `slices status` says how the repository delivers; the rules are in `~/.config/slices/<repo>.toml`:
+Push nothing until every slice of the delivery passed its review. That pass is the review before the PR when the PR holds only the commits of the slice. `slices status` says how the repository delivers; the rules are in `~/.config/slices/<repo>.toml`:
 
 - `stack`: one PR per slice, pushed together and in order. Rebase the commits of each slice onto the one below. When a conflict changes logic, that slice gets another review.
 - `single`: one PR with every slice. Join the branches in order, without squashing. A reviewer reads the whole diff before the PR.
@@ -143,19 +127,13 @@ When the user says that something merged:
 
 1. Run `slices land <loop>`. It asks GitHub, closes the slices that merged and removes their scratch files.
 2. Remove the worktree of each one with `wx rm <branch>`, which refuses one with changes.
-3. Check that its Linear ticket is Done.
+3. Check that its ticket is closed.
 4. Say what comes next.
 
 ## Retro
 
-The last step of every loop.
+The last step of every loop. Follow the `retro` skill. What a loop adds:
 
-1. Read `slices log <loop> --type notice.raised --open`, the decisions, the follow-ups and `slices commands <loop> --failed`.
-2. Group what repeats or cost a round. Ignore the rest.
-3. For each group, propose one change with its evidence, in the narrowest place that holds it: a generic pack, the repository's own rules through a PR, its profile, or an issue when the product needs it.
-   - First look for a line that already says it. When there is one, the rule failed: replace it with something that code checks, or rewrite it. Do not add a second line.
-   - Prefer code to a sentence. The skill and the packs do not grow.
-4. Update `Last used:` in each pack that a slice used. Propose to remove a pack that three loops did not use.
-5. Show the user the changes and the open follow-ups, each with a proposal. Apply what they approve.
-6. Close each notice and follow-up: `slices record <loop> item.closed closes=L12 result=used ref=<where>`. The other results are `fixed`, `issue` and `dup` (with `ref`), and `dropped` (with `why`).
-7. Record `loop.finished --slice plan retro="..."`. The program refuses it while something is open.
+1. Its evidence is `slices log <loop> --type notice.raised --open`, the decisions, the follow-ups and `slices commands <loop> --failed`.
+2. Close each notice and follow-up: `slices record <loop> item.closed closes=L12 result=used ref=<where>`. The other results are `fixed`, `issue` and `dup` (with `ref`), and `dropped` (with `why`).
+3. Record `loop.finished --slice plan retro="..."`. The program refuses it while something is open.

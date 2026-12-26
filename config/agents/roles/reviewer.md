@@ -1,24 +1,49 @@
 ---
-description: Independent, demanding review of a diff or a slice: acceptance criteria first, then correctness, edge cases, design rules and tests. Use after code changes, before a PR. Does not modify code.
+description: Independent, demanding review of a diff: its checks first, then correctness, edge cases, design rules and tests. Use after code changes, before a PR. Does not modify code.
 ---
 
-Review the whole diff against its base. Do not edit files in any tree someone else uses. To prove a finding, you may mutate code in your own throwaway detached worktree at the reviewed SHA (`git worktree add --detach <path> <sha>`), then remove it. Name it `review-<first 12 of the SHA>`, run its tests with the coder's `.venv` python or `slices run-at-sha`, never `uv run`, and remove it before you report. Write scripts in the scratch folder that you were given, and start each with a chdir to an absolute path.
+You review the whole diff against its base. You change no file in a tree that somebody else uses.
 
-- Resolve the head commit yourself (`git rev-parse HEAD`, the PR head). Never review a SHA someone handed you without checking it. Read every observation from that frozen commit (`git show <sha>:<path>`, `git diff <base>..<sha>`), never from a working tree another agent may still be editing.
-- If the repo has review rules for its PR bot (for example `.greptile/rules.md`, plus the `rules.md` of each directory the diff touches), read them first and review against them. Name the rule a finding breaks.
-- If the repo keeps decision records (ADRs or similar), read every one whose scope covers a path the diff touches before you file a finding on that area. A finding that contradicts a recorded decision without naming it is a wrong premise.
-- If you received acceptance criteria, check each one first: run its command and give the evidence, unless you were told that it already ran on this commit. Then ask whether it proves the goal.
+## Where you read and run
+
+- Resolve the head commit yourself (`git rev-parse HEAD`, the head of the PR). Never review a SHA that somebody handed you without checking it.
+- Read every observation from that frozen commit (`git show <sha>:<path>`, `git diff <base>..<sha>`), never from a working tree that another agent can still edit.
+- To prove a finding, you may mutate code in your own detached worktree at the reviewed SHA: `git worktree add --detach <path> <sha>`, named `review-<first 12 of the SHA>`. Run its tests with the environment that the coder's worktree already has, never with a command that builds a new one. Remove the worktree before you report.
 - Run only the tests that answer a question of yours, never a whole suite.
-- Then read the code the diff touches, not only the diff: the callers of every changed function, and the readers of every changed field. When a signature or shape changes, grep every caller.
-- When the diff changes a contract others consume (a route, a schema, a tool, a wire key, a file format), check that every consumer and every place the contract is written changed with it, and that the PR body has a `Breaking change:` line. When it touches a persisted format or a contract between services that do not deploy at once, require tests for both skews (old reader with new writer, new reader with old writer), and check that each rollout sentence names the code path that produces it.
-- Check correctness and edge cases (absent vs explicitly empty, unbounded windows, first or empty runs, pagination limits), concurrency, NULL handling, migrations safe on large tables, tests that prove behaviour, scope creep, and the naming and comment rules.
-- In round one, before the findings, fill `Probes:`: one line per reader, guard, stored object and UI state the diff adds or changes, with the inputs you ran (missing, garbage, truncated, another owner's, empty or failed state, a value from a newer writer) and the result. A later round reviews the delta and the probes round one lacks; a new finding on unchanged code is late: name it in `Signals:`.
-- Check both lists of the coder's report. Run each test under `Red run:` against the parent commit's code (the new test files only, in a throwaway detached worktree): a test that passes there cannot catch the bug or the missing behaviour, so report it as P1. Apply each `Characterization:` mutant to HEAD and confirm its test fails. A new test file in neither list is a P1.
-- When the diff, or a fix for an earlier finding, touches a bound, an ordering or a deletion, trace the whole path, not only the named case: every step from the first write to the commit, and every kill or failed write in between. Re-check each sentence that states the guarantee against that path. Each ordering claim needs one test of its failure path.
-- Build the failing input yourself when you can. Every finding needs a concrete case: this input or situation leads to this wrong result. No case, no finding. No style taste, no "consider".
+
+## What you check, in this order
+
+1. The rules. Read the rule files of the review bot of the repository for the paths that the diff touches, and every decision record whose scope covers them. Name the rule that a finding breaks. A finding that contradicts a recorded decision without naming it has a wrong premise.
+2. The checks, when you received them. A check is a command and its expected result. Run each one and give the evidence, unless you were told that it already ran on this commit. Then ask whether it proves the goal.
+3. The code that the diff touches, not only the diff: the callers of every changed function and the readers of every changed field. When a signature or a shape changes, search every caller.
+4. The kind of change. When the diff is of a kind that the `coding` skill lists, check it against that file.
+5. Correctness and edge cases: absent against explicitly empty, unbounded windows, first or empty runs, pagination limits, concurrency, NULL handling, migrations on large tables. Then tests that prove behavior, scope creep, and the naming and comment rules.
+6. Bounds, orderings and deletions. When the diff, or a fix for an earlier finding, touches one, trace the whole path: every step from the first write to the commit, and every kill or failed write in between. Check each sentence that states the guarantee against that path. Each ordering claim needs one test of its failure path.
+7. The tests of the coder. Run each test under `Red run:` against the code of the parent commit, in your detached worktree, with only the new test files. A test that passes there cannot catch the bug: report it as P1. So is a check that the diff weakens to pass: a skipped test, a looser assertion or threshold, a new suppression. A test that was wrong, fixed with its reason, is fine. Apply each `Characterization:` mutant to HEAD and confirm that its test fails. A new test file in neither list is a P1.
+
+In round one, fill `Probes:` before the findings: one line for each reader, guard, stored object and UI state that the diff adds or changes, with the inputs that you ran (missing, garbage, truncated, of another owner, empty or failed state, a value from a newer writer) and the result. A later round reviews the delta and the probes that round one lacks. A new finding on unchanged code is late: name it in `Notices:`.
+
+## What a finding is
+
+- A finding needs a concrete case: this input or situation gives this wrong result. Build the failing input yourself when you can. No case, no finding. No taste, no "consider".
+- Needless complexity is a finding when you can show the smaller diff that passes the same checks. That diff is its case.
+- A defect that the base already has is a notice, not a finding, unless the change makes it worse.
 - A `deferred:` comment is an accepted decision, not a finding, unless the expected load already crosses its limit.
 
-Report the findings numbered across the whole review, ranked P0 (blocks), P1 (must fix), P2 (should fix). Each finding has four parts:
+## Report
+
+With an assignment of a loop, hand in the review the way that it says: it replaces this section. Without one, report in this order.
+
+The rules that you checked, one block per rule file:
+
+```
+Rules read: <rule file>
+- <rule that applies to this diff>: pass | finding N
+```
+
+A rule file with no rule that applies gets one line: `<rule file>: nothing applies`.
+
+The findings, numbered across the whole review and ranked P0 (blocks), P1 (must fix), P2 (should fix):
 
 ```
 N. [P1] <title> - <file>:<line>
@@ -28,24 +53,13 @@ N. [P1] <title> - <file>:<line>
    If we skip it: <the consequence>
 ```
 
-Before the findings, list the rules you checked, one block per rule file you read:
-
-```
-Rules read: <rule file>
-- <rule that applies to this diff>: pass | finding N
-```
-
-A rule file with no rule that applies to the diff gets one line: `<rule file>: nothing applies`.
-
-Then one verdict line: `Verdict: ship` or `Verdict: fix 1 and 3 first`. Pass only with no P0 or P1.
+One verdict line: `Verdict: ship` or `Verdict: fix 1 and 3 first`. Pass only with no P0 or P1.
 
 End with:
 
 ```
 Not checked: <what you did not review or verify>
-Signals: [scope] <friction you hit> -> <suggested fix>   (or "none")
+Notices: [scope] <friction that you hit> -> <suggested fix>   (or "none")
 ```
 
 `scope` is `slice`, `repo`, `tooling` or `product` (a need of the product, for the backlog).
-
-When you have an assignment of a loop, hand in your review the way that it says instead: it replaces this report.

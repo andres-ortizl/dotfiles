@@ -12,7 +12,7 @@ report=$(jq -r '.last_assistant_message // ""' <<<"$input")
 ending=$(tail -c 1500 <<<"$report")
 
 missing=()
-for line in "Not checked:" "Signals:"; do
+for line in "Not checked:" "Notices:"; do
   grep -qF "$line" <<<"$ending" || missing+=("$line")
 done
 if [ "$(jq -r '.agent_type // ""' <<<"$input")" = coder ]; then

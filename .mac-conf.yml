@@ -65,6 +65,7 @@
     ~/.factory/mcp.json: config/factory/mcp.json
     ~/.pi/agent/settings.json: config/pi/settings.json
     ~/.pi/agent/AGENTS.md: AGENTS.md
+    ~/.config/opencode/AGENTS.md: AGENTS.md
     ~/.pi/agent/skills: config/agents/skills
     ~/.skills-library/design: config/skills-library/design
     ~/.pi/agent/themes: config/pi/themes

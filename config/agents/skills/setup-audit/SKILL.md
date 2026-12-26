@@ -1,6 +1,6 @@
 ---
 name: setup-audit
-description: "Audit the Claude Code setup: drift in ~/.claude, skills and rules that do not earn their place, and repeated work the loops' signals and the transcripts show. Proposes changes one issue at a time."
+description: "Audit the Claude Code setup: drift in ~/.claude, skills and rules that do not earn their place, and repeated work the loops' notices and the transcripts show. Proposes changes one issue at a time."
 disable-model-invocation: true
 ---
 
@@ -18,7 +18,7 @@ Run [`scan.py`](scan.py) (`python3 -I ~/.claude/skills/setup-audit/scan.py`). It
 - tracked skill files that are not linked;
 - personal skills that hide a repo skill of the same name on its upstream branch, and main checkouts that lag behind it;
 - personal skill uses in the last 28 days;
-- loops whose signals no retro has given an outcome.
+- loops whose notices no retro has given an outcome.
 
 ## 2. Find the costly patterns
 
@@ -50,5 +50,5 @@ The user's defaults:
 - **Archive, never delete.** A personal skill goes to `config/agents/skills-archive/<name>/`, and a repo skill to `.claude/skills-archive/<name>/`.
 - **Dotfiles:** commit and push to master. Remove the dangling links an archive leaves.
 - **A team repo:** a PR against its base branch, after a `reviewer` pass. Never impose the user's personal workflow or tools on the team.
-- **Prefer a guide to a rule,** and a mechanism to a sentence. A new line replaces or merges an old one.
-- **An anyformat-only skill lives in the repo, and a personal one in dotfiles,** never both.
+- **A change to a rule** follows the `retro` skill.
+- **A skill for one repository lives in that repository, and a personal one in dotfiles,** never both.

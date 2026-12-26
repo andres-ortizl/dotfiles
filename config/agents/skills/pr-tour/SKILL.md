@@ -29,7 +29,7 @@ python3 $S/check.py $T/<name>.html                                   # slices st
 Then publish `$T/<name>.html` with the Artifact tool, `capabilities: {db: {}, user: {}}`,
 one favicon for the life of the tour. Republish the same path after every coder round.
 
-Base is the merge-base with the target branch (`git merge-base HEAD origin/dev`),
+Base is the merge-base with the target branch (`git merge-base HEAD origin/<base of the PR>`),
 never the target branch tip, or the tour shows other people's commits.
 
 ## Writing tour.json
@@ -51,7 +51,7 @@ Twenty stops for eighty hunks is a good ratio.
       "why": "two to five sentences; **bold** and `code` allowed",
       "hunks": ["app/s3_utils.py#1", "app/snapshot.py#6:0-47"],
       "tests": ["app/tests/test_knowledge_snapshot.py::test_name"],
-      "notes": [{"kind": "greptile", "text": "an open finding on this stop and who owns it"}]
+      "notes": [{"kind": "review-bot", "text": "an open finding on this stop and who owns it"}]
     }]
   }]
 }
@@ -68,7 +68,7 @@ Twenty stops for eighty hunks is a good ratio.
   it in the `why` of the stop it belongs to.
 - Write the narration in the reviewer's language and in plain words. Say why the
   code is there and what would break without it, not what the lines do.
-- A stop with a known open finding (Greptile, validator) carries it as a note, so
+- A stop with a known open finding (the review bot, a validator) carries it as a note, so
   the reviewer does not re-find it.
 
 ## The loop
@@ -76,7 +76,7 @@ Twenty stops for eighty hunks is a good ratio.
 1. Reviewer reads the page, marks each stop, comments. Saved per stop at
    `reviews/<tour.id>/stops/<stop.id>` with `{verdict, comment, sig, head, updatedAt}`.
 2. Lead: `ArtifactData` `list` on that collection. "change" and "ask" become
-   the coder brief; answer "ask" in the chat.
+   the prompt of the coder; answer "ask" in the chat.
 3. Coder pushes. Lead re-runs `hunks.py` on the new head, edits `tour.json` where
    hunks moved (ids are per file and ordinal, so an inserted hunk shifts the ones
    after it: re-check with `build.py index`), rebuilds, republishes the same path.

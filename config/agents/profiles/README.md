@@ -1,6 +1,6 @@
 # Agent profiles
 
-Personal rules per repository, added on top of the generic stack. They are Andrew's, not the team's: nothing here is committed to the repository it applies to.
+Personal rules per repository, added on top of the generic stack. They are the user's, not the team's: nothing here is committed to the repository it applies to.
 
 ## Layers
 
@@ -9,12 +9,13 @@ Personal rules per repository, added on top of the generic stack. They are Andre
 | Generic rules | `dotfiles/AGENTS.md` (= `~/.claude/CLAUDE.md`) | every session and subagent, every repo |
 | Generic agents | `config/agents/roles/{explorer,coder,reviewer}.md` | the agent of that name, every repo |
 | Repo rules (team) | the repo's own `CLAUDE.md`, `CONTRIBUTING.md`, `.greptile/` | everyone working in that repo |
-| Repo profile (personal) | `config/agents/profiles/<repo>/<role>.md` | Andrew's sessions in that repo only |
-| Repo packs (personal) | `config/agents/profiles/<repo>/packs/<topic>.md`, indexed in `main.md` | only a task or slice whose trigger matches |
+| Repo profile (personal) | `config/agents/profiles/<repo>/<role>.md` | the user's sessions in that repo only |
+| Kinds of change (generic) | the `coding` skill | a change of that kind, every repo |
+| Kinds of change (personal) | `config/agents/profiles/<repo>/coding/<topic>.md`, indexed in `main.md` | a change of that kind, that repo |
 | Repo delivery (personal) | `config/slices/<folder name>.toml`: `immutable_paths` (files that keep old text) and `[delivery]` with `mode` (`stack` with `max_prs`, or `single` with `reason`) and `bot`, and `[agents]` (`coder = "pi:openai/gpt:high"`) for loops that mix harnesses | the `slices` program; without a file, `stack` with 10 |
 | Facts | auto-memory (`~/.claude/projects/.../memory/`) | the main agent only; subagents never see it |
 
-A rule goes in the narrowest layer that holds it: a rule for every repo goes in `AGENTS.md`, a rule for one repo goes in its profile, and a fact that is not an instruction stays in memory.
+The `retro` skill says in which layer a rule goes and how it changes.
 
 ## Roles
 
@@ -46,4 +47,4 @@ The hook finds the profile from the session's directory: `git remote -v` must co
 
 ## Change a rule
 
-Edit the file; it applies from the next session or subagent. Rules come from the retro of a loop (the Retro section of the `slices` skill): a signal that repeats becomes a line in the narrowest layer that holds it. A rule that applies only to some tasks goes in a pack with a trigger, not in a role file.
+Follow the `retro` skill. A profile applies from the next session or subagent. A role applies after `atelier install`.
